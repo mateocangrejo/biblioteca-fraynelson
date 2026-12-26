@@ -196,7 +196,7 @@ main { padding-bottom: 40px; }
   inset: 0;
   background-size: cover;
   background-position: center;
-  filter: blur(8px) saturate(1.1) brightness(0.48);
+  filter: blur(7px) saturate(1.12) brightness(0.62);
   transform: scale(1.08);
 }
 .hero-scrim {
@@ -588,8 +588,19 @@ main { padding-bottom: 40px; }
   .quick-chips { grid-column: 1 / -1; }
   .nav-mobile { display: flex; }
   main { padding-bottom: calc(var(--mobile-nav) + 24px); }
-  .hero-banner { min-height: 58vh; grid-template-columns: 1fr; }
-  .hero-art { display: none; }
+  .hero-banner {
+    min-height: 58vh;
+    grid-template-columns: 1fr;
+    align-items: end;
+  }
+  .hero-art {
+    display: block;
+    justify-self: start;
+    width: min(280px, calc(100% - 32px));
+    margin: 20px 16px 0;
+    order: -1;
+  }
+  .hero-copy { padding-top: 16px; }
   .quick-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
