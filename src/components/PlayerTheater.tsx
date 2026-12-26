@@ -1,0 +1,120 @@
+import type { Catalog, LibraryState, Video } from "../types";
+import { formatDate, formatDuration, formatViews } from "../lib/format";
+import { relatedVideos, seriesEpisodes } from "../lib/search";
+import { IconCheck, IconClose, IconPlus } from "./Icons";
+
+export function PlayerTheater({
+  catalog,
+  video,
+  library,
+  onClose,
+  onOpenVideo,
+  onOpenSeries,
+  onToggleSaved,
+  onToggleWatched,
+}: {
+  catalog: Catalog;
+  video: Video;
+  library: LibraryState;
+  onClose: () => void;
+  onOpenVideo: (video: Video) => void;
+  onOpenSeries: (id: string) => void;
+  onToggleSaved: (id: string) => void;
+  onToggleWatched: (id: string) => void;
+}) {
+  const episodes = video.seriesId ? seriesEpisodes(catalog, video.seriesId) : [];
+  const remaining = episodes.filter((episode) => episode.id !== video.id);
+  const related = relatedVideos(catalog, video, 10);
+  const queue = remaining.length ? remaining : related;
+  const queueTitle = remaining.length ? "A continuación" : "Relacionados";
+  const saved = library.saved.includes(video.id);
+  const watched = library.watched.includes(video.id);
+
+  return (
+    <div className="theater" role="dialog" aria-modal="true" aria-label={video.title}>
+      <header className="theater-top">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar reproductor">
+          <IconClose />
+        </button>
+        <div>
+          <p className="eyebrow">{video.formatLabel}</p>
+          <h2>{video.title}</h2>
+        </div>
+      </header>
+
+      <div className="theater-layout">
+        <div className="theater-main">
+          <div className="player-frame">
+            <iframe
+              src={`${video.embedUrl}?rel=0&autoplay=1`}
+              title={video.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
+          <div className="theater-meta">
+            <p>
+              {formatDate(video.publishedAt)} · {formatDuration(video.duration)} · {formatViews(video.viewCount)}
+            </p>
+            <div className="theater-actions">
+              <button
+                type="button"
+                className={saved ? "btn gold" : "btn ghost"}
+                onClick={() => onToggleSaved(video.id)}
+              >
+                {saved ? <IconCheck /> : <IconPlus />}
+                {saved ? "En Mi Lista" : "Mi Lista"}
+              </button>
+              <button
+                type="button"
+                className={watched ? "btn gold" : "btn ghost"}
+                onClick={() => onToggleWatched(video.id)}
+              >
+                <IconCheck />
+                {watched ? "Visto" : "Marcar como visto"}
+              </button>
+              {video.seriesId && video.seriesTitle && (
+                <button type="button" className="btn ghost" onClick={() => onOpenSeries(video.seriesId!)}>
+                  Ver serie
+                </button>
+              )}
+              <a className="btn ghost" href={video.url} target="_blank" rel="noreferrer">
+                YouTube
+              </a>
+            </div>
+            <div className="pills">
+              <span className="pill format">{video.formatLabel}</span>
+              {video.topicLabels.map((label) => (
+                <span key={label} className="pill">
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <aside className="theater-queue">
+          <div className="queue-head">
+            <h3>{queueTitle}</h3>
+            {video.seriesTitle && <p>{video.seriesTitle}</p>}
+          </div>
+          <div className="queue-list">
+            {queue.map((item, index) => (
+              <button key={item.id} type="button" className="queue-item" onClick={() => onOpenVideo(item)}>
+                <span className="queue-index">{item.episode ?? index + 1}</span>
+                <img src={item.thumbnail} alt="" />
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>
+                    {formatDuration(item.duration)} · {item.formatLabel}
+                    {library.watched.includes(item.id) ? " · Visto" : ""}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
