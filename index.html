@@ -15,6 +15,19 @@
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Biblioteca · Fray Nelson</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("biblioteca-fraynelson-theme");
+          if (theme !== "light") theme = "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (err) {
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.style.colorScheme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

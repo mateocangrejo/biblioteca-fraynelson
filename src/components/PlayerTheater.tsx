@@ -1,7 +1,9 @@
 import type { Catalog, LibraryState, Video } from "../types";
 import { formatDate, formatDuration, formatViews } from "../lib/format";
 import { relatedVideos, seriesEpisodes } from "../lib/search";
+import type { ThemeId } from "../lib/theme";
 import { IconCheck, IconClose, IconPlus } from "./Icons";
+import { ThemeToggle } from "./ThemeToggle";
 import { Thumb } from "./Thumb";
 
 export function PlayerTheater({
@@ -13,6 +15,8 @@ export function PlayerTheater({
   onOpenSeries,
   onToggleSaved,
   onToggleWatched,
+  theme,
+  onToggleTheme,
 }: {
   catalog: Catalog;
   video: Video;
@@ -22,6 +26,8 @@ export function PlayerTheater({
   onOpenSeries: (id: string) => void;
   onToggleSaved: (id: string) => void;
   onToggleWatched: (id: string) => void;
+  theme: ThemeId;
+  onToggleTheme: () => void;
 }) {
   const episodes = video.seriesId ? seriesEpisodes(catalog, video.seriesId) : [];
   const remaining = episodes.filter((episode) => episode.id !== video.id);
@@ -41,6 +47,7 @@ export function PlayerTheater({
           <p className="eyebrow">{video.formatLabel}</p>
           <h2>{video.title}</h2>
         </div>
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
       </header>
 
       <div className="theater-layout">

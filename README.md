@@ -8,7 +8,7 @@ El catálogo incluido en este repositorio es una **muestra real** del canal (cie
 
 ## Qué incluye el prototipo
 
-- Interfaz oscura de streaming en español, usable en escritorio y móvil.
+- Interfaz de streaming en español, usable en escritorio y móvil, con modo oscuro por defecto y modo claro opcional.
 - Navegación tipo app: Inicio, Explorar, Series y Cursos, Temas y Mi Biblioteca.
 - Inicio con destacado, rieles horizontales y acceso rápido a formatos y temas.
 - Búsqueda instantánea sobre títulos, series, temas y etiquetas.

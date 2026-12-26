@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Catalog, Filters, LibraryState, RouteState, Video, ViewId } from "./types";
 import { EMPTY_FILTERS, filterVideos } from "./lib/search";
 import { loadLibrary, recordWatch, saveLibrary, toggleSaved, toggleWatched } from "./lib/library";
+import { applyTheme, loadTheme, saveTheme, type ThemeId } from "./lib/theme";
 import { formatNumber } from "./lib/format";
 import { PlayerTheater } from "./components/PlayerTheater";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { IconHome, IconLibrary, IconSearch, IconSeries, IconTopics } from "./components/Icons";
 import { HomeView } from "./views/HomeView";
 import { ExploreView } from "./views/ExploreView";
@@ -49,6 +51,7 @@ export default function App() {
   const [route, setRoute] = useState<RouteState>(() => parseHash(INITIAL_ROUTE));
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [library, setLibrary] = useState<LibraryState>(() => loadLibrary());
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
 
   useEffect(() => {
@@ -70,6 +73,15 @@ export default function App() {
   useEffect(() => {
     saveLibrary(library);
   }, [library]);
+
+  useEffect(() => {
+    applyTheme(theme);
+    saveTheme(theme);
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0 });
@@ -193,6 +205,7 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
           <p>{formatNumber(catalog.stats.videos)} videos reales</p>
           <a href={catalog.channel.url} target="_blank" rel="noreferrer">
             @{catalog.channel.handle.replace(/^@/, "")}
@@ -215,6 +228,7 @@ export default function App() {
               placeholder="Buscar títulos, series…"
             />
           </label>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
           <div className="quick-chips">
             {QUICK_FORMATS.map((chip) => (
               <button
@@ -306,6 +320,8 @@ export default function App() {
           onOpenSeries={openSeries}
           onToggleSaved={(id) => setLibrary((prev) => toggleSaved(prev, id))}
           onToggleWatched={(id) => setLibrary((prev) => toggleWatched(prev, id))}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
       )}
     </div>

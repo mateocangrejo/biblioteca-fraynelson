@@ -92,3 +92,20 @@ export function IconChevron({ dir }: { dir: "left" | "right" }) {
     </Svg>
   );
 }
+
+export function IconSun() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </Svg>
+  );
+}
+
+export function IconMoon() {
+  return (
+    <Svg>
+      <path d="M16.5 13.5A6.5 6.5 0 0 1 10 4.2 7 7 0 1 0 19.8 14a6.4 6.4 0 0 1-3.3-.5z" />
+    </Svg>
+  );
+}
