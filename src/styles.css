@@ -58,11 +58,11 @@ html[data-theme="light"] {
   --text: #1d1914;
   --muted: #53493f;
   --gold: #c4923a;
-  --gold-2: #7a4e12;
+  --gold-2: #6f470f;
   --gold-dim: rgba(154, 100, 32, 0.14);
   --on-gold: #1a140c;
   --shadow: 0 16px 36px rgba(72, 48, 20, 0.12);
-  --sidebar-bg: rgba(251, 247, 240, 0.96);
+  --sidebar-bg: #fbf7f0;
   --topbar-bg: rgba(246, 241, 232, 0.9);
   --ghost-bg: rgba(29, 25, 20, 0.05);
   --ghost-hover: rgba(29, 25, 20, 0.1);
@@ -82,9 +82,9 @@ html[data-theme="light"] {
   --hero-ghost-bg: rgba(255, 250, 243, 0.78);
   --hero-ghost-border: rgba(45, 34, 22, 0.18);
   --hero-scrim:
-    linear-gradient(90deg, rgba(251, 247, 240, 0.94) 0%, rgba(246, 241, 232, 0.78) 46%, rgba(244, 239, 230, 0.28) 100%),
-    linear-gradient(180deg, rgba(251, 247, 240, 0.22) 0%, rgba(244, 239, 230, 0.62) 52%, rgba(244, 239, 230, 0.94) 100%);
-  --hero-filter: blur(8px) saturate(1.05) brightness(1.05);
+    linear-gradient(90deg, rgba(251, 247, 240, 0.92) 0%, rgba(246, 241, 232, 0.7) 48%, rgba(244, 239, 230, 0.18) 100%),
+    linear-gradient(180deg, rgba(251, 247, 240, 0.12) 0%, rgba(244, 239, 230, 0.48) 55%, rgba(244, 239, 230, 0.92) 100%);
+  --hero-filter: blur(5px) saturate(1.08) brightness(1.02);
   color-scheme: light;
 }
 
@@ -273,7 +273,7 @@ main { padding-bottom: 40px; }
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-size: 0.74rem;
-  color: var(--gold);
+  color: var(--gold-2);
   font-weight: 700;
   margin: 0;
 }

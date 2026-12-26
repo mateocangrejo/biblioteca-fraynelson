@@ -21,7 +21,7 @@ export function ThemeToggle({
       title={nextLabel}
     >
       {theme === "dark" ? <IconSun /> : <IconMoon />}
-      <span>{theme === "dark" ? "Modo oscuro" : "Modo claro"}</span>
+      <span>{nextLabel}</span>
     </button>
   );
 }
