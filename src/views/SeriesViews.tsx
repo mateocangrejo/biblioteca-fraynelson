@@ -4,6 +4,7 @@ import { seriesRuntimeSeconds } from "../lib/browse";
 import { seriesEpisodes } from "../lib/search";
 import { SeriesCard } from "../components/VideoCard";
 import { IconCheck, IconPlay } from "../components/Icons";
+import { Thumb } from "../components/Thumb";
 
 export function SeriesIndex({
   catalog,
@@ -65,7 +66,9 @@ export function SeriesDetail({
           ← Todas las series
         </button>
         <div className="series-hero-body">
-          <img className="series-cover" src={series.cover} alt="" />
+          <div className="series-cover">
+            <Thumb src={series.cover} />
+          </div>
           <div>
             <p className="eyebrow">Serie · {series.episodeCount} episodios</p>
             <h1>{series.title}</h1>
@@ -91,7 +94,7 @@ export function SeriesDetail({
             <li key={video.id}>
               <button type="button" onClick={() => onOpenVideo(video)}>
                 <span className="episode-num">{video.episode ?? index + 1}</span>
-                <img src={video.thumbnail} alt="" />
+                <Thumb src={video.thumbnail} />
                 <span className="episode-copy">
                   <strong>{video.title}</strong>
                   <small>

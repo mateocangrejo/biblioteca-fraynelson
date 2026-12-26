@@ -72,6 +72,10 @@ export default function App() {
   }, [library]);
 
   useEffect(() => {
+    window.scrollTo({ top: 0, left: 0 });
+  }, [route.view, route.seriesId, route.topicId]);
+
+  useEffect(() => {
     if (!catalog) return;
     if (route.topicId) {
       setFilters((prev) => ({ ...prev, topic: route.topicId ?? "" }));
@@ -208,7 +212,7 @@ export default function App() {
             <input
               value={filters.query}
               onChange={(event) => onSearch(event.target.value)}
-              placeholder="Buscar títulos, series, temas…"
+              placeholder="Buscar títulos, series…"
             />
           </label>
           <div className="quick-chips">

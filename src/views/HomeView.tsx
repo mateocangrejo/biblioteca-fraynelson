@@ -12,6 +12,7 @@ import { formatDuration } from "../lib/format";
 import { Rail } from "../components/Rail";
 import { SeriesCard, VideoCard } from "../components/VideoCard";
 import { IconPlay, IconPlus } from "../components/Icons";
+import { Thumb } from "../components/Thumb";
 
 export function HomeView({
   catalog,
@@ -84,6 +85,9 @@ export function HomeView({
                 </button>
               )}
             </div>
+          </div>
+          <div className="hero-art">
+            <Thumb src={hero.series?.cover ?? hero.video.thumbnail} />
           </div>
         </section>
       )}

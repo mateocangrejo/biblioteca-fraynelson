@@ -2,6 +2,7 @@ import type { Catalog, LibraryState, Video } from "../types";
 import { formatDate, formatDuration, formatViews } from "../lib/format";
 import { relatedVideos, seriesEpisodes } from "../lib/search";
 import { IconCheck, IconClose, IconPlus } from "./Icons";
+import { Thumb } from "./Thumb";
 
 export function PlayerTheater({
   catalog,
@@ -50,6 +51,7 @@ export function PlayerTheater({
               title={video.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
             />
           </div>
           <div className="theater-meta">
@@ -102,7 +104,7 @@ export function PlayerTheater({
             {queue.map((item, index) => (
               <button key={item.id} type="button" className="queue-item" onClick={() => onOpenVideo(item)}>
                 <span className="queue-index">{item.episode ?? index + 1}</span>
-                <img src={item.thumbnail} alt="" />
+                <Thumb src={item.thumbnail} />
                 <span>
                   <strong>{item.title}</strong>
                   <small>

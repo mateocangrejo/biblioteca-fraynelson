@@ -182,23 +182,27 @@ main { padding-bottom: 40px; }
   position: relative;
   min-height: 68vh;
   overflow: hidden;
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+  align-items: end;
+}
+.hero-backdrop, .hero-scrim, .series-hero-backdrop, .series-back {
+  grid-column: 1 / -1;
 }
 .hero-backdrop, .series-hero-backdrop {
   position: absolute;
-  inset: -24px;
+  inset: 0;
   background-size: cover;
   background-position: center;
-  filter: blur(18px) saturate(1.1);
-  transform: scale(1.08);
+  filter: saturate(1.15) brightness(0.72);
+  transform: scale(1.04);
 }
 .hero-scrim {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(9, 9, 11, 0.92) 0%, rgba(9, 9, 11, 0.55) 48%, rgba(9, 9, 11, 0.28) 100%),
-    linear-gradient(180deg, rgba(9, 9, 11, 0.2) 0%, rgba(9, 9, 11, 0.88) 100%);
+    linear-gradient(90deg, rgba(9, 9, 11, 0.94) 0%, rgba(9, 9, 11, 0.62) 46%, rgba(9, 9, 11, 0.22) 100%),
+    linear-gradient(180deg, rgba(9, 9, 11, 0.18) 0%, rgba(9, 9, 11, 0.9) 100%);
 }
 .hero-copy, .series-hero-body {
   position: relative;
@@ -206,6 +210,18 @@ main { padding-bottom: 40px; }
   padding: 48px 32px 36px;
   max-width: 760px;
 }
+.hero-art {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  width: min(420px, calc(100% - 48px));
+  margin: 0 32px 36px 0;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  aspect-ratio: 16 / 9;
+}
+.hero-art img, .series-cover img { width: 100%; height: 100%; object-fit: cover; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
 .btn {
   border-radius: 999px;
@@ -267,7 +283,8 @@ main { padding-bottom: 40px; }
   gap: 14px;
   overflow-x: auto;
   padding: 6px 24px 16px;
-  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 24px;
+  scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
 .rail-track::-webkit-scrollbar { display: none; }
@@ -404,7 +421,7 @@ main { padding-bottom: 40px; }
   font-weight: 700;
 }
 
-.series-hero { min-height: 46vh; }
+.series-hero { min-height: 46vh; grid-template-columns: 1fr; }
 .series-back {
   position: absolute;
   top: 18px;
@@ -423,6 +440,7 @@ main { padding-bottom: 40px; }
   border-radius: 16px;
   aspect-ratio: 16 / 9;
   box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
 .episode-list {
@@ -469,6 +487,7 @@ main { padding-bottom: 40px; }
 .episode-status.watched { color: var(--gold-2); }
 
 .library-block { margin-bottom: 28px; }
+.library-block .rail-head { padding-left: 0; padding-right: 0; }
 
 .theater {
   position: fixed;
@@ -565,22 +584,33 @@ main { padding-bottom: 40px; }
   .quick-chips { grid-column: 1 / -1; }
   .nav-mobile { display: flex; }
   main { padding-bottom: calc(var(--mobile-nav) + 24px); }
-  .hero-banner { min-height: 58vh; }
+  .hero-banner { min-height: 58vh; grid-template-columns: 1fr; }
+  .hero-art { display: none; }
+  .quick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .quick-chips::-webkit-scrollbar { display: none; }
   .hero-copy, .series-hero-body, .page-section, .rail-head, .rail-track, .episode-list {
     padding-left: 16px;
     padding-right: 16px;
   }
+  .rail-track { scroll-padding-inline: 16px; }
   .series-hero-body { grid-template-columns: 1fr; }
   .series-cover { max-width: 280px; }
-  .theater-layout { grid-template-columns: 1fr; }
-  .theater-queue { border-left: 0; border-top: 1px solid var(--line); }
+  .theater-layout { grid-template-columns: 1fr; overflow: auto; }
+  .theater-main { overflow: visible; }
+  .theater-queue { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .filters { grid-template-columns: 1fr 1fr; }
   .episode-list button { grid-template-columns: 36px 108px 1fr; }
   .episode-status { display: none; }
 }
 
 @media (max-width: 640px) {
-  .filters { grid-template-columns: 1fr; }
+  .filters { grid-template-columns: 1fr 1fr; }
+  .filters .btn { grid-column: 1 / -1; }
   .rail-track .media-card, .rail-track .series-poster { flex-basis: 78vw; }
   .hero-copy h1, .page-head h1, .series-hero-body h1 { font-size: 2rem; }
   .queue-item { grid-template-columns: 92px 1fr; }

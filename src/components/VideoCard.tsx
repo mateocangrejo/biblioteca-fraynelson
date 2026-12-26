@@ -1,6 +1,7 @@
 import type { Video } from "../types";
 import { formatDuration } from "../lib/format";
 import { IconPlay } from "./Icons";
+import { Thumb } from "./Thumb";
 
 export function VideoCard({
   video,
@@ -22,11 +23,11 @@ export function VideoCard({
       onClick={() => onOpen(video)}
     >
       <div className="media-thumb">
-        <img src={video.thumbnail} alt="" loading="lazy" />
+        <Thumb src={video.thumbnail} />
         <span className="play-fab">
           <IconPlay />
         </span>
-        <span className="duration-badge">{formatDuration(video.duration)}</span>
+        {video.duration != null && <span className="duration-badge">{formatDuration(video.duration)}</span>}
         {watched && <span className="watched-badge">Visto</span>}
         {saved && !watched && <span className="saved-badge">Mi Lista</span>}
       </div>
@@ -59,7 +60,7 @@ export function SeriesCard({
   return (
     <button type="button" className="series-poster" onClick={onOpen}>
       <div className="media-thumb">
-        <img src={cover} alt="" loading="lazy" />
+        <Thumb src={cover} />
         <span className="play-fab">
           <IconPlay />
         </span>
