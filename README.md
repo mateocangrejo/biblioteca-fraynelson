@@ -8,13 +8,15 @@ El catálogo incluido en este repositorio es una **muestra real** del canal (cie
 
 ## Qué incluye el prototipo
 
-- Interfaz editorial en español, usable en escritorio y móvil.
-- Estadísticas: videos indexados, temas, formatos y series detectadas.
+- Interfaz de streaming en español, usable en escritorio y móvil, con modo oscuro por defecto y modo claro opcional.
+- Navegación tipo app: Inicio, Explorar, Series y Cursos, Temas y Mi Biblioteca.
+- Inicio con destacado, rieles horizontales y acceso rápido a formatos y temas.
 - Búsqueda instantánea sobre títulos, series, temas y etiquetas.
 - Filtros por tema, formato, serie y duración (Shorts, cortos, medios, largos).
 - Orden por más recientes, más largos o más vistos.
-- Vistas de catálogo, series/cursos y temas.
-- Reproductor con metadatos, cambio de episodio y videos relacionados.
+- Ficha de serie con portada, duración total y episodios en orden.
+- Mi Lista, Continuar viendo e historial persistidos en `localStorage`.
+- Reproductor en modo teatro con el embed oficial de YouTube, cola «A continuación» y marcas de guardado/visto.
 
 ## Cómo ejecutarlo en local
 

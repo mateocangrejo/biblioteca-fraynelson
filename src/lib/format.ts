@@ -7,6 +7,14 @@ export function formatDuration(seconds: number | null): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+export function formatRuntime(seconds: number): string {
+  if (!seconds) return "Duración no disponible";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds % 3600) / 60);
+  if (h > 0) return `${h} h ${m} min`;
+  return `${m} min`;
+}
+
 export function formatViews(views: number | null): string {
   if (views == null) return "Sin dato de vistas";
   if (views >= 1_000_000) return `${(views / 1_000_000).toFixed(1).replace(".0", "")} M vistas`;

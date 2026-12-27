@@ -1,32 +1,57 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Catalog, Filters, Video, ViewId } from "./types";
-import { formatDate, formatDuration, formatNumber, formatViews } from "./lib/format";
-import { EMPTY_FILTERS, filterVideos, relatedVideos, seriesEpisodes } from "./lib/search";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { Catalog, Filters, LibraryState, RouteState, Video, ViewId } from "./types";
+import { EMPTY_FILTERS, filterVideos } from "./lib/search";
+import { loadLibrary, recordWatch, saveLibrary, toggleSaved, toggleWatched } from "./lib/library";
+import { applyTheme, loadTheme, saveTheme, type ThemeId } from "./lib/theme";
+import { formatNumber } from "./lib/format";
+import { PlayerTheater } from "./components/PlayerTheater";
+import { ThemeToggle } from "./components/ThemeToggle";
+import { IconHome, IconLibrary, IconSearch, IconSeries, IconTopics } from "./components/Icons";
+import { HomeView } from "./views/HomeView";
+import { ExploreView } from "./views/ExploreView";
+import { SeriesDetail, SeriesIndex } from "./views/SeriesViews";
+import { TopicsView } from "./views/TopicsView";
+import { LibraryView } from "./views/LibraryView";
 
-const VIEWS: { id: ViewId; label: string }[] = [
-  { id: "inicio", label: "Inicio" },
-  { id: "catalogo", label: "Catálogo" },
-  { id: "series", label: "Series y cursos" },
-  { id: "temas", label: "Temas" },
+const VIEWS: { id: ViewId; label: string; short: string; icon: ReactNode }[] = [
+  { id: "inicio", label: "Inicio", short: "Inicio", icon: <IconHome /> },
+  { id: "explorar", label: "Explorar", short: "Explorar", icon: <IconSearch /> },
+  { id: "series", label: "Series y Cursos", short: "Series", icon: <IconSeries /> },
+  { id: "temas", label: "Temas", short: "Temas", icon: <IconTopics /> },
+  { id: "biblioteca", label: "Mi Biblioteca", short: "Biblioteca", icon: <IconLibrary /> },
 ];
 
-function parseHash(): { view: ViewId; videoId: string | null; seriesId: string | null; topicId: string | null } {
+const QUICK_FORMATS = [
+  { id: "la-gracia", label: "La Gracia" },
+  { id: "te-responde", label: "Te responde" },
+  { id: "exegesis-simple", label: "Exégesis" },
+  { id: "cursos-y-series", label: "Cursos" },
+];
+
+function parseHash(prev: RouteState): RouteState {
   const hash = window.location.hash.replace(/^#\/?/, "");
   const [head, tail] = hash.split("/");
-  if (head === "video" && tail) return { view: "catalogo", videoId: tail, seriesId: null, topicId: null };
+  if (head === "video" && tail) return { ...prev, videoId: tail };
   if (head === "serie" && tail) return { view: "series", videoId: null, seriesId: tail, topicId: null };
-  if (head === "tema" && tail) return { view: "catalogo", videoId: null, seriesId: null, topicId: tail };
-  if (head === "catalogo" || head === "series" || head === "temas" || head === "inicio") {
+  if (head === "tema" && tail) return { view: "explorar", videoId: null, seriesId: null, topicId: tail };
+  if (head === "catalogo" || head === "explorar") {
+    return { view: "explorar", videoId: null, seriesId: null, topicId: null };
+  }
+  if (head === "series" || head === "temas" || head === "biblioteca" || head === "inicio") {
     return { view: head, videoId: null, seriesId: null, topicId: null };
   }
   return { view: "inicio", videoId: null, seriesId: null, topicId: null };
 }
 
+const INITIAL_ROUTE: RouteState = { view: "inicio", videoId: null, seriesId: null, topicId: null };
+
 export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [route, setRoute] = useState(parseHash);
+  const [route, setRoute] = useState<RouteState>(() => parseHash(INITIAL_ROUTE));
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [library, setLibrary] = useState<LibraryState>(() => loadLibrary());
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
 
   useEffect(() => {
@@ -40,10 +65,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onHash = () => setRoute(parseHash());
+    const onHash = () => setRoute((prev) => parseHash(prev));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  useEffect(() => {
+    saveLibrary(library);
+  }, [library]);
+
+  useEffect(() => {
+    applyTheme(theme);
+    saveTheme(theme);
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0 });
+  }, [route.view, route.seriesId, route.topicId]);
 
   useEffect(() => {
     if (!catalog) return;
@@ -53,6 +95,9 @@ export default function App() {
     if (route.videoId) {
       const found = catalog.videos.find((video) => video.id === route.videoId) ?? null;
       setActiveVideo(found);
+      if (found) setLibrary((prev) => recordWatch(prev, found.id));
+    } else {
+      setActiveVideo(null);
     }
   }, [catalog, route.topicId, route.videoId]);
 
@@ -62,7 +107,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [route.seriesId, route.view]);
 
   const videosById = useMemo(() => {
     return new Map((catalog?.videos ?? []).map((video) => [video.id, video]));
@@ -78,6 +123,7 @@ export default function App() {
   }
 
   function openVideo(video: Video) {
+    setLibrary((prev) => recordWatch(prev, video.id));
     setActiveVideo(video);
     window.location.hash = `#/video/${video.id}`;
   }
@@ -85,17 +131,34 @@ export default function App() {
   function closePlayer() {
     setActiveVideo(null);
     if (window.location.hash.startsWith("#/video/")) {
-      window.location.hash = route.view === "inicio" ? "#/" : `#/${route.view}`;
+      if (route.seriesId) window.location.hash = `#/serie/${route.seriesId}`;
+      else window.location.hash = route.view === "inicio" ? "#/" : `#/${route.view}`;
     }
   }
 
   function openSeries(seriesId: string) {
+    setActiveVideo(null);
     window.location.hash = `#/serie/${seriesId}`;
   }
 
   function openTopic(topicId: string) {
     setFilters({ ...EMPTY_FILTERS, topic: topicId });
     window.location.hash = `#/tema/${topicId}`;
+  }
+
+  function browseFormat(format: string) {
+    setFilters({ ...EMPTY_FILTERS, format });
+    go("explorar");
+  }
+
+  function browseTopic(topic: string) {
+    setFilters({ ...EMPTY_FILTERS, topic });
+    go("explorar");
+  }
+
+  function onSearch(query: string) {
+    setFilters((prev) => ({ ...prev, query }));
+    if (route.view !== "explorar" && query.trim()) go("explorar");
   }
 
   if (error) {
@@ -119,82 +182,119 @@ export default function App() {
     : null;
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
+    <div className={activeVideo ? "app-shell theater-open" : "app-shell"}>
+      <aside className="sidebar">
         <button className="brand" onClick={() => go("inicio")} type="button">
           <span className="brand-mark">OP</span>
           <span>
-            <strong>Biblioteca Interactiva</strong>
-            <small>Fray Nelson Medina, OP</small>
+            <strong>Biblioteca</strong>
+            <small>Fray Nelson, OP</small>
           </span>
         </button>
-        <label className="search-box">
-          <span className="sr-only">Buscar</span>
-          <input
-            value={filters.query}
-            onChange={(event) => {
-              setFilters((prev) => ({ ...prev, query: event.target.value }));
-              if (route.view === "inicio") go("catalogo");
-            }}
-            placeholder="Buscar títulos, series, temas…"
-          />
-        </label>
-        <nav className="nav-desktop">
+        <nav className="side-nav">
           {VIEWS.map((view) => (
             <button
               key={view.id}
               type="button"
-              className={route.view === view.id ? "nav-link active" : "nav-link"}
+              className={route.view === view.id ? "side-link active" : "side-link"}
               onClick={() => go(view.id)}
             >
+              {view.icon}
               {view.label}
             </button>
           ))}
         </nav>
-      </header>
+        <div className="side-foot">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          <p>{formatNumber(catalog.stats.videos)} videos reales</p>
+          <a href={catalog.channel.url} target="_blank" rel="noreferrer">
+            @{catalog.channel.handle.replace(/^@/, "")}
+          </a>
+        </div>
+      </aside>
 
-      <main>
-        {route.view === "inicio" && (
-          <HomeView
-            catalog={catalog}
-            onOpenVideo={openVideo}
-            onOpenTopic={openTopic}
-            onOpenSeries={openSeries}
-            onBrowseFormat={(format) => {
-              setFilters({ ...EMPTY_FILTERS, format });
-              go("catalogo");
-            }}
-            onBrowseAll={() => go("catalogo")}
-          />
-        )}
+      <div className="app-main">
+        <header className="topbar">
+          <button className="brand mobile-brand" onClick={() => go("inicio")} type="button">
+            <span className="brand-mark">OP</span>
+            <strong>Biblioteca</strong>
+          </button>
+          <label className="search-box">
+            <IconSearch />
+            <span className="sr-only">Buscar</span>
+            <input
+              value={filters.query}
+              onChange={(event) => onSearch(event.target.value)}
+              placeholder="Buscar títulos, series…"
+            />
+          </label>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
+          <div className="quick-chips">
+            {QUICK_FORMATS.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={filters.format === chip.id ? "chip active" : "chip"}
+                onClick={() => browseFormat(chip.id)}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </header>
 
-        {route.view === "catalogo" && (
-          <CatalogView
-            catalog={catalog}
-            filters={filters}
-            videos={filtered}
-            onFilters={setFilters}
-            onOpenVideo={openVideo}
-          />
-        )}
+        <main>
+          {route.view === "inicio" && (
+            <HomeView
+              catalog={catalog}
+              library={library}
+              onOpenVideo={openVideo}
+              onOpenSeries={openSeries}
+              onBrowseFormat={browseFormat}
+              onBrowseTopic={browseTopic}
+              onBrowseSeries={() => go("series")}
+              onOpenLibrary={() => go("biblioteca")}
+              onToggleSaved={(id) => setLibrary((prev) => toggleSaved(prev, id))}
+            />
+          )}
 
-        {route.view === "series" && !selectedSeries && (
-          <SeriesIndex catalog={catalog} onOpenSeries={openSeries} />
-        )}
+          {route.view === "explorar" && (
+            <ExploreView
+              catalog={catalog}
+              filters={filters}
+              videos={filtered}
+              library={library}
+              onFilters={setFilters}
+              onOpenVideo={openVideo}
+            />
+          )}
 
-        {route.view === "series" && selectedSeries && (
-          <SeriesDetail
-            catalog={catalog}
-            seriesId={selectedSeries.id}
-            onBack={() => go("series")}
-            onOpenVideo={openVideo}
-          />
-        )}
+          {route.view === "series" && !selectedSeries && (
+            <SeriesIndex catalog={catalog} onOpenSeries={openSeries} />
+          )}
 
-        {route.view === "temas" && (
-          <TopicsView catalog={catalog} onOpenTopic={openTopic} />
-        )}
-      </main>
+          {route.view === "series" && selectedSeries && (
+            <SeriesDetail
+              catalog={catalog}
+              seriesId={selectedSeries.id}
+              library={library}
+              onBack={() => go("series")}
+              onOpenVideo={openVideo}
+            />
+          )}
+
+          {route.view === "temas" && <TopicsView catalog={catalog} onOpenTopic={openTopic} />}
+
+          {route.view === "biblioteca" && (
+            <LibraryView
+              catalog={catalog}
+              library={library}
+              onOpenVideo={openVideo}
+              onBrowse={() => go("explorar")}
+            />
+          )}
+        </main>
+      </div>
 
       <nav className="nav-mobile">
         {VIEWS.map((view) => (
@@ -204,423 +304,26 @@ export default function App() {
             className={route.view === view.id ? "active" : ""}
             onClick={() => go(view.id)}
           >
-            {view.label}
+            {view.icon}
+            <span>{view.short}</span>
           </button>
         ))}
       </nav>
 
       {activeVideo && (
-        <PlayerModal
+        <PlayerTheater
           catalog={catalog}
           video={videosById.get(activeVideo.id) ?? activeVideo}
+          library={library}
           onClose={closePlayer}
           onOpenVideo={openVideo}
           onOpenSeries={openSeries}
+          onToggleSaved={(id) => setLibrary((prev) => toggleSaved(prev, id))}
+          onToggleWatched={(id) => setLibrary((prev) => toggleWatched(prev, id))}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
       )}
     </div>
-  );
-}
-
-function HomeView({
-  catalog,
-  onOpenVideo,
-  onOpenTopic,
-  onOpenSeries,
-  onBrowseFormat,
-  onBrowseAll,
-}: {
-  catalog: Catalog;
-  onOpenVideo: (video: Video) => void;
-  onOpenTopic: (id: string) => void;
-  onOpenSeries: (id: string) => void;
-  onBrowseFormat: (id: string) => void;
-  onBrowseAll: () => void;
-}) {
-  const recent = catalog.videos.filter((video) => video.channelOrder != null).slice(0, 8);
-  const featuredSeries = catalog.series.slice(0, 6);
-
-  return (
-    <>
-      <section className="hero">
-        <p className="eyebrow">Canal @fraynelson · prototipo con datos reales</p>
-        <h1>Una biblioteca viva para explorar miles de horas de predicación.</h1>
-        <p className="lede">
-          Teología, Biblia, oración y vida cristiana organizadas por tema, formato y serie.
-          Cada video se reproduce con el reproductor oficial de YouTube.
-        </p>
-        <div className="hero-actions">
-          <button type="button" className="btn primary" onClick={onBrowseAll}>
-            Explorar el catálogo
-          </button>
-          <a className="btn ghost" href={catalog.channel.url} target="_blank" rel="noreferrer">
-            Ver el canal
-          </a>
-        </div>
-      </section>
-
-      <section className="stats-grid">
-        <StatCard label="Videos indexados" value={formatNumber(catalog.stats.videos)} hint="Muestra real del archivo" />
-        <StatCard label="Temas" value={formatNumber(catalog.stats.topics)} hint="Ejes de exploración" />
-        <StatCard label="Formatos" value={formatNumber(catalog.stats.formats)} hint="La Gracia, Q&A, cursos…" />
-        <StatCard label="Series detectadas" value={formatNumber(catalog.stats.series)} hint="Episodios agrupados" />
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>Recién llegados</h2>
-          <button type="button" className="text-link" onClick={onBrowseAll}>
-            Ver todo
-          </button>
-        </div>
-        <div className="video-grid">
-          {recent.map((video) => (
-            <VideoCard key={video.id} video={video} onOpen={onOpenVideo} />
-          ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>Formatos del canal</h2>
-        </div>
-        <div className="format-grid">
-          {catalog.formats
-            .filter((format) => format.count > 0)
-            .map((format) => (
-              <button key={format.id} type="button" className="format-card" onClick={() => onBrowseFormat(format.id)}>
-                <strong>{format.label}</strong>
-                <span>{format.blurb}</span>
-                <em>{format.count} videos</em>
-              </button>
-            ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>Temas</h2>
-        </div>
-        <div className="topic-grid">
-          {catalog.topics.map((topic) => (
-            <button key={topic.id} type="button" className="topic-card" onClick={() => onOpenTopic(topic.id)}>
-              <strong>{topic.label}</strong>
-              <span>{topic.count} videos</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2>Series y cursos</h2>
-        </div>
-        <div className="series-grid">
-          {featuredSeries.map((series) => (
-            <button key={series.id} type="button" className="series-card" onClick={() => onOpenSeries(series.id)}>
-              <img src={series.cover} alt="" />
-              <div>
-                <strong>{series.title}</strong>
-                <span>{series.episodeCount} episodios</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
-    </>
-  );
-}
-
-function CatalogView({
-  catalog,
-  filters,
-  videos,
-  onFilters,
-  onOpenVideo,
-}: {
-  catalog: Catalog;
-  filters: Filters;
-  videos: Video[];
-  onFilters: (filters: Filters) => void;
-  onOpenVideo: (video: Video) => void;
-}) {
-  return (
-    <section className="section catalog-layout">
-      <div className="section-head">
-        <div>
-          <h2>Catálogo</h2>
-          <p>{videos.length} videos coinciden con tu búsqueda.</p>
-        </div>
-      </div>
-      <div className="filters">
-        <select value={filters.topic} onChange={(e) => onFilters({ ...filters, topic: e.target.value })}>
-          <option value="">Todos los temas</option>
-          {catalog.topics.map((topic) => (
-            <option key={topic.id} value={topic.id}>
-              {topic.label}
-            </option>
-          ))}
-        </select>
-        <select value={filters.format} onChange={(e) => onFilters({ ...filters, format: e.target.value })}>
-          <option value="">Todos los formatos</option>
-          {catalog.formats.map((format) => (
-            <option key={format.id} value={format.id}>
-              {format.label}
-            </option>
-          ))}
-        </select>
-        <select value={filters.series} onChange={(e) => onFilters({ ...filters, series: e.target.value })}>
-          <option value="">Todas las series</option>
-          {catalog.series.map((series) => (
-            <option key={series.id} value={series.id}>
-              {series.title}
-            </option>
-          ))}
-        </select>
-        <select value={filters.duration} onChange={(e) => onFilters({ ...filters, duration: e.target.value })}>
-          <option value="">Cualquier duración</option>
-          <option value="shorts">Shorts</option>
-          <option value="cortos">Cortos (&lt; 15 min)</option>
-          <option value="medios">Medios (15–45 min)</option>
-          <option value="largos">Largos (45+ min)</option>
-        </select>
-        <select value={filters.sort} onChange={(e) => onFilters({ ...filters, sort: e.target.value as Filters["sort"] })}>
-          <option value="newest">Más recientes</option>
-          <option value="longest">Más largos</option>
-          <option value="views">Más vistos</option>
-        </select>
-        <button type="button" className="btn ghost" onClick={() => onFilters(EMPTY_FILTERS)}>
-          Limpiar
-        </button>
-      </div>
-      {videos.length === 0 ? (
-        <p className="empty">No hay videos con esos filtros. Prueba otra palabra o limpia la búsqueda.</p>
-      ) : (
-        <div className="video-grid">
-          {videos.map((video) => (
-            <VideoCard key={video.id} video={video} onOpen={onOpenVideo} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function SeriesIndex({ catalog, onOpenSeries }: { catalog: Catalog; onOpenSeries: (id: string) => void }) {
-  return (
-    <section className="section">
-      <div className="section-head">
-        <div>
-          <h2>Series y cursos</h2>
-          <p>Entregas agrupadas por título, numeración y listas de reproducción públicas.</p>
-        </div>
-      </div>
-      <div className="series-grid wide">
-        {catalog.series.map((series) => (
-          <button key={series.id} type="button" className="series-card" onClick={() => onOpenSeries(series.id)}>
-            <img src={series.cover} alt="" />
-            <div>
-              <strong>{series.title}</strong>
-              <span>{series.episodeCount} episodios</span>
-            </div>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function SeriesDetail({
-  catalog,
-  seriesId,
-  onBack,
-  onOpenVideo,
-}: {
-  catalog: Catalog;
-  seriesId: string;
-  onBack: () => void;
-  onOpenVideo: (video: Video) => void;
-}) {
-  const series = catalog.series.find((item) => item.id === seriesId);
-  const episodes = seriesEpisodes(catalog, seriesId);
-  if (!series) return <p className="empty">No encontramos esa serie.</p>;
-
-  return (
-    <section className="section">
-      <button type="button" className="text-link" onClick={onBack}>
-        ← Todas las series
-      </button>
-      <div className="section-head">
-        <div>
-          <h2>{series.title}</h2>
-          <p>{series.episodeCount} episodios en orden.</p>
-        </div>
-      </div>
-      <ol className="episode-list">
-        {episodes.map((video, index) => (
-          <li key={video.id}>
-            <button type="button" onClick={() => onOpenVideo(video)}>
-              <span className="episode-num">{video.episode ?? index + 1}</span>
-              <img src={video.thumbnail} alt="" />
-              <span>
-                <strong>{video.title}</strong>
-                <small>
-                  {formatDuration(video.duration)} · {video.formatLabel}
-                </small>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-function TopicsView({ catalog, onOpenTopic }: { catalog: Catalog; onOpenTopic: (id: string) => void }) {
-  return (
-    <section className="section">
-      <div className="section-head">
-        <div>
-          <h2>Temas</h2>
-          <p>Entra por el eje que quieres estudiar o rezar hoy.</p>
-        </div>
-      </div>
-      <div className="topic-hub">
-        {catalog.topics.map((topic) => (
-          <button key={topic.id} type="button" className="topic-hub-card" onClick={() => onOpenTopic(topic.id)}>
-            <strong>{topic.label}</strong>
-            <p>{topic.blurb}</p>
-            <span>{topic.count} videos</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function VideoCard({ video, onOpen }: { video: Video; onOpen: (video: Video) => void }) {
-  return (
-    <button type="button" className="video-card" onClick={() => onOpen(video)}>
-      <div className="thumb">
-        <img src={video.thumbnail} alt="" loading="lazy" />
-        <span className="duration-badge">{formatDuration(video.duration)}</span>
-      </div>
-      <div className="video-body">
-        <h3>{video.title}</h3>
-        <div className="pills">
-          <span className="pill format">{video.formatLabel}</span>
-          {video.topicLabels.slice(0, 2).map((label) => (
-            <span key={label} className="pill">
-              {label}
-            </span>
-          ))}
-        </div>
-      </div>
-    </button>
-  );
-}
-
-function PlayerModal({
-  catalog,
-  video,
-  onClose,
-  onOpenVideo,
-  onOpenSeries,
-}: {
-  catalog: Catalog;
-  video: Video;
-  onClose: () => void;
-  onOpenVideo: (video: Video) => void;
-  onOpenSeries: (id: string) => void;
-}) {
-  const episodes = video.seriesId ? seriesEpisodes(catalog, video.seriesId) : [];
-  const related = relatedVideos(catalog, video);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose} role="presentation">
-      <div className="modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="modal-head">
-          <div>
-            <p className="eyebrow">{video.formatLabel}</p>
-            <h2>{video.title}</h2>
-          </div>
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Cerrar
-          </button>
-        </div>
-        <div className="player-layout">
-          <div>
-            <div className="player-frame">
-              <iframe
-                src={`${video.embedUrl}?rel=0`}
-                title={video.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-              />
-            </div>
-            <p className="meta-line">
-              {formatDate(video.publishedAt)} · {formatDuration(video.duration)} · {formatViews(video.viewCount)}
-            </p>
-            <div className="pills">
-              <span className="pill format">{video.formatLabel}</span>
-              {video.topicLabels.map((label) => (
-                <span key={label} className="pill">
-                  {label}
-                </span>
-              ))}
-            </div>
-            {video.seriesId && video.seriesTitle && (
-              <div className="series-switcher">
-                <div className="section-head">
-                  <h3>{video.seriesTitle}</h3>
-                  <button type="button" className="text-link" onClick={() => onOpenSeries(video.seriesId!)}>
-                    Ver serie
-                  </button>
-                </div>
-                <div className="episode-chips">
-                  {episodes.map((episode, index) => (
-                    <button
-                      key={episode.id}
-                      type="button"
-                      className={episode.id === video.id ? "chip active" : "chip"}
-                      onClick={() => onOpenVideo(episode)}
-                    >
-                      {episode.episode ?? index + 1}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-          <aside>
-            <h3>Relacionados</h3>
-            <div className="related-list">
-              {related.map((item) => (
-                <button key={item.id} type="button" onClick={() => onOpenVideo(item)}>
-                  <img src={item.thumbnail} alt="" />
-                  <span>
-                    <strong>{item.title}</strong>
-                    <small>{item.formatLabel}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-            <a className="text-link" href={video.url} target="_blank" rel="noreferrer">
-              Abrir en YouTube
-            </a>
-          </aside>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <article className="stat-card">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small>{hint}</small>
-    </article>
   );
 }

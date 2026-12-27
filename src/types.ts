@@ -1,6 +1,6 @@
 export type DurationBucket = "shorts" | "cortos" | "medios" | "largos";
 export type SortKey = "newest" | "longest" | "views";
-export type ViewId = "inicio" | "catalogo" | "series" | "temas";
+export type ViewId = "inicio" | "explorar" | "series" | "temas" | "biblioteca";
 
 export interface ChannelInfo {
   id: string;
@@ -83,4 +83,22 @@ export interface Filters {
   series: string;
   duration: string;
   sort: SortKey;
+}
+
+export interface HistoryEntry {
+  id: string;
+  at: number;
+}
+
+export interface LibraryState {
+  saved: string[];
+  watched: string[];
+  history: HistoryEntry[];
+}
+
+export interface RouteState {
+  view: ViewId;
+  videoId: string | null;
+  seriesId: string | null;
+  topicId: string | null;
 }

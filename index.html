@@ -5,16 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Biblioteca Interactiva del canal de Fray Nelson Medina, OP: videos de teología, Biblia, oración y vida cristiana organizados por tema, formato y serie."
+      content="Biblioteca de Fray Nelson Medina, OP: videos de teología, Biblia, oración y vida cristiana organizados por tema, formato y serie."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650;9..144,700&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650;9..144,700&family=Outfit:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Biblioteca Interactiva · Fray Nelson</title>
+    <title>Biblioteca · Fray Nelson</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("biblioteca-fraynelson-theme");
+          if (theme !== "light") theme = "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (err) {
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.style.colorScheme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
