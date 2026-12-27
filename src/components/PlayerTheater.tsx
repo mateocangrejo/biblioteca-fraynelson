@@ -1,10 +1,13 @@
-import type { Catalog, LibraryState, Video } from "../types";
+import { useEffect, useState } from "react";
+import type { Catalog, LibraryState, TranscriptFile, Video } from "../types";
 import { formatDate, formatDuration, formatViews } from "../lib/format";
 import { relatedVideos, seriesEpisodes } from "../lib/search";
 import type { ThemeId } from "../lib/theme";
+import { loadTranscript } from "../lib/transcripts";
 import { IconCheck, IconClose, IconPlus } from "./Icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { Thumb } from "./Thumb";
+import { TranscriptPanel } from "./TranscriptPanel";
 
 export function PlayerTheater({
   catalog,
@@ -15,6 +18,7 @@ export function PlayerTheater({
   onOpenSeries,
   onToggleSaved,
   onToggleWatched,
+  onSearchScripture,
   theme,
   onToggleTheme,
 }: {
@@ -26,6 +30,7 @@ export function PlayerTheater({
   onOpenSeries: (id: string) => void;
   onToggleSaved: (id: string) => void;
   onToggleWatched: (id: string) => void;
+  onSearchScripture: (ref: string) => void;
   theme: ThemeId;
   onToggleTheme: () => void;
 }) {
@@ -36,6 +41,23 @@ export function PlayerTheater({
   const queueTitle = remaining.length ? "A continuación" : "Relacionados";
   const saved = library.saved.includes(video.id);
   const watched = library.watched.includes(video.id);
+  const [startSeconds, setStartSeconds] = useState(0);
+  const [transcript, setTranscript] = useState<TranscriptFile | null>(null);
+
+  useEffect(() => {
+    setStartSeconds(0);
+    setTranscript(null);
+    if (!video.hasTranscript) return;
+    let cancelled = false;
+    loadTranscript(video.id).then((payload) => {
+      if (!cancelled) setTranscript(payload);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [video.id, video.hasTranscript]);
+
+  const embedSrc = `${video.embedUrl}?rel=0&autoplay=1${startSeconds > 0 ? `&start=${startSeconds}` : ""}`;
 
   return (
     <div className="theater" role="dialog" aria-modal="true" aria-label={video.title}>
@@ -54,7 +76,8 @@ export function PlayerTheater({
         <div className="theater-main">
           <div className="player-frame">
             <iframe
-              src={`${video.embedUrl}?rel=0&autoplay=1`}
+              key={`${video.id}-${startSeconds}`}
+              src={embedSrc}
               title={video.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               allowFullScreen
@@ -98,7 +121,45 @@ export function PlayerTheater({
                   {label}
                 </span>
               ))}
+              {(video.subtopics ?? []).map((label) => (
+                <span key={label} className="pill">
+                  {label}
+                </span>
+              ))}
             </div>
+
+            {video.summary && (
+              <section className="ai-block">
+                <p className="eyebrow">Resumen</p>
+                <p>{video.summary}</p>
+              </section>
+            )}
+
+            {(video.keyTakeaways?.length ?? 0) > 0 && (
+              <section className="ai-block">
+                <p className="eyebrow">Ideas clave</p>
+                <ul className="takeaway-list">
+                  {video.keyTakeaways!.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {(video.scriptureRefs?.length ?? 0) > 0 && (
+              <section className="ai-block">
+                <p className="eyebrow">Citas bíblicas</p>
+                <div className="pills">
+                  {video.scriptureRefs!.map((ref) => (
+                    <button key={ref} type="button" className="pill scripture" onClick={() => onSearchScripture(ref)}>
+                      {ref}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {transcript && <TranscriptPanel transcript={transcript} onSeek={setStartSeconds} />}
           </div>
         </div>
 

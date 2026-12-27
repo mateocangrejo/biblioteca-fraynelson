@@ -11,12 +11,13 @@ El catálogo incluido en este repositorio es una **muestra real** del canal (cie
 - Interfaz de streaming en español, usable en escritorio y móvil, con modo oscuro por defecto y modo claro opcional.
 - Navegación tipo app: Inicio, Explorar, Series y Cursos, Temas y Mi Biblioteca.
 - Inicio con destacado, rieles horizontales y acceso rápido a formatos y temas.
-- Búsqueda instantánea sobre títulos, series, temas y etiquetas.
-- Filtros por tema, formato, serie y duración (Shorts, cortos, medios, largos).
+- Búsqueda instantánea sobre títulos, series, temas, etiquetas, resúmenes, subtemas, citas bíblicas e ideas clave.
+- Filtros por tema, formato, serie, duración y, cuando existan, ficha IA o transcripción.
 - Orden por más recientes, más largos o más vistos.
 - Ficha de serie con portada, duración total y episodios en orden.
 - Mi Lista, Continuar viendo e historial persistidos en `localStorage`.
 - Reproductor en modo teatro con el embed oficial de YouTube, cola «A continuación» y marcas de guardado/visto.
+- Cuando hay datos extra, el teatro muestra resumen, ideas clave, citas bíblicas clicables y una transcripción con marcas de tiempo.
 
 ## Cómo ejecutarlo en local
 
@@ -52,10 +53,98 @@ Opciones útiles:
 ```bash
 python3 scripts/ingest.py --videos 520 --shorts 70 --streams 50 --playlists 42
 python3 scripts/ingest.py --from-raw   # reclasifica sin volver a descargar metadatos
-python3 scripts/classify.py            # solo clasificación sobre data/raw/catalog-raw.json
+python3 scripts/classify.py            # clasifica data/raw/catalog-raw.json o reenriquece el catálogo publicado
+python3 scripts/classify.py --from-catalog
 ```
 
 Los metadatos crudos se guardan en `data/raw/` (ignorado por git). El resultado publicable es `public/data/catalog.json`.
+
+## Transcripciones en español
+
+`scripts/transcripts.py` descarga subtítulos públicos en español (manuales primero; si no hay, automáticos `es` / `es-419` / `es-ES`) y los guarda en `data/transcripts/<video_id>.json`.
+
+```bash
+python3 -m pip install -r scripts/requirements.txt
+python3 scripts/transcripts.py --prioritize --limit 30 --delay 1.5
+python3 scripts/transcripts.py --ids K_YvKh3AG74,XMx91-e1VTU
+python3 scripts/classify.py --from-catalog
+```
+
+Opciones:
+
+| Flag | Efecto |
+| --- | --- |
+| `--limit N` | Intenta como máximo N videos |
+| `--prioritize` | Prefiere cursos, charlas, Q&A y Exégesis Simple frente a Shorts y reflexiones diarias |
+| `--ids id1,id2` | Solo esos videos del catálogo |
+| `--delay SECONDS` | Pausa entre peticiones |
+| `--force` | Vuelve a descargar aunque ya exista cache |
+
+El script es reanudable: omite `data/transcripts/<id>.json` ya guardados. Si YouTube bloquea la IP (muy habitual en servidores y VMs de nube), registra el bloqueo, conserva lo ya descargado y termina sin romper el catálogo. En ese caso ejecuta el mismo comando desde tu Mac:
+
+```bash
+python3 scripts/transcripts.py --prioritize --limit 30 --delay 1.5
+python3 scripts/classify.py --from-catalog
+```
+
+`classify.py --from-catalog` copia las transcripciones a `public/data/transcripts/<id>.json` y marca `hasTranscript` en el catálogo. El teatro carga esos segmentos solo al abrir el video.
+
+## Clasificación por lotes con LLM
+
+`scripts/classify_llm.py` habla con cualquier API de Chat Completions compatible con OpenAI. No hay que cambiar código para OpenAI, xAI/Grok, Gemini, OpenRouter u Ollama local.
+
+Variables:
+
+| Variable | Uso |
+| --- | --- |
+| `LLM_API_KEY` | Clave del proveedor. En Ollama local puede omitirse. |
+| `LLM_BASE_URL` | Base URL compatible con OpenAI. Por defecto `https://api.openai.com/v1`. |
+| `LLM_MODEL` | Modelo. Por defecto `gpt-4o-mini`. |
+
+Ejemplos:
+
+```bash
+# OpenAI
+export LLM_API_KEY=sk-...
+export LLM_BASE_URL=https://api.openai.com/v1
+export LLM_MODEL=gpt-4o-mini
+
+# xAI / Grok
+export LLM_API_KEY=xai-...
+export LLM_BASE_URL=https://api.x.ai/v1
+export LLM_MODEL=grok-2-latest
+
+# Gemini (endpoint compatible con OpenAI)
+export LLM_API_KEY=...
+export LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+export LLM_MODEL=gemini-2.0-flash
+
+# OpenRouter
+export LLM_API_KEY=sk-or-...
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_MODEL=openai/gpt-4o-mini
+
+# Ollama local, sin costo de API
+export LLM_BASE_URL=http://localhost:11434/v1
+export LLM_MODEL=llama3.2
+```
+
+Antes de gastar tokens:
+
+```bash
+python3 scripts/classify_llm.py --dry-run --limit 30
+```
+
+Clasificar y reconstruir el catálogo:
+
+```bash
+python3 scripts/classify_llm.py --limit 30 --concurrency 3
+python3 scripts/classify.py --from-catalog
+```
+
+Cada video queda cacheado en `data/llm_cache/<video_id>.json`. `--force` reclasifica; `--limit` y `--concurrency` controlan el lote. Si no hay clave ni cache, `classify.py` conserva la clasificación determinista para los 992 videos.
+
+Por cada video el modelo devuelve `summary`, `topics`, `subtopics`, `scriptureRefs` y `keyTakeaways`. El catálogo publicado solo guarda esos campos ligeros; los segmentos con tiempo viven en `public/data/transcripts/`.
 
 ## Clasificación
 
@@ -67,7 +156,7 @@ Los metadatos crudos se guardan en `data/raw/` (ignorado por git). El resultado 
 | Temas | Oración y Espiritualidad, Sanación Interior y Liberación, Biblia y Exégesis, Teología y Doctrina, Iglesia e Historia, Filosofía y Cultura, Vida Cristiana y Familia, Santos y Liturgia, Vocación y Sacerdocio |
 | Serie | Patrones como `[Eclesiología 6 de 12]`, `[Sanación y Liberación, 01]`, `Parte 1 de 2`, `Fray Nelson te responde 114`, más membresía en listas públicas |
 
-La vía por defecto es determinista (títulos, duración, listas y palabras clave). El esquema ya está listo para enriquecerse con IA.
+La vía por defecto es determinista (títulos, duración, listas y palabras clave). Si hay cache LLM o transcripciones, se fusionan al reconstruir el catálogo.
 
 ## Cómo escalar a los ~18.500 videos y sincronizar a diario
 
@@ -80,29 +169,40 @@ La vía por defecto es determinista (títulos, duración, listas y palabras clav
    - Comparar el feed RSS o `playlistItems` de subidas contra el catálogo local.
    - Insertar solo IDs nuevos y reclasificar el delta.
    - Programar `python3 scripts/sync.py` en cron o un worker.
-3. **Transcripciones** (hook `transcript_hook`):
-   - Extraer subtítulos públicos en español cuando existan.
+3. **Transcripciones**:
+   - Ejecutar `python3 scripts/transcripts.py --prioritize` desde una red residencial si YouTube bloquea la IP del servidor.
    - Usar el texto para desambiguar temas en videos con títulos genéricos.
-4. **Clasificación por lotes con LLM** (hook `llm_classify_batch`):
-   - Definir `BIBLIOTECA_LLM_URL` y enviar `{id, title, description, transcript}`.
-   - Pedir JSON estable: `format`, `topics[]`, `series`, `tags[]`.
+4. **Clasificación por lotes con LLM**:
+   - Definir `LLM_API_KEY`, `LLM_BASE_URL` y `LLM_MODEL`.
+   - Estimar costo con `--dry-run` y clasificar con `scripts/classify_llm.py`.
    - Conservar la clasificación determinista como respaldo si el modelo no responde.
 5. **Almacenamiento**:
    - El prototipo usa JSON estático para carga inmediata.
-   - A escala, conviene SQLite/Postgres con índices de búsqueda (título, tema, serie) y el mismo esquema de catálogo para el frontend.
+   - A escala, conviene SQLite/Postgres con índices de búsqueda (título, tema, serie, cita bíblica) y el mismo esquema de catálogo para el frontend.
 
-`classify.py` ya consulta esas variables de entorno y, si no están definidas, sigue 100 % determinista.
+## Pruebas
+
+```bash
+python3 -m pip install -r scripts/requirements.txt
+python3 -m pytest tests -q
+npm run build
+```
 
 ## Estructura
 
 ```
-public/data/catalog.json   Catálogo clasificado que consume la app
-scripts/ingest.py          Descarga la muestra pública y dispara la clasificación
-scripts/classify.py        Formatos, temas, series y hooks de API/LLM/transcripción
-scripts/sync.py            Punto de entrada para una sincronización diaria
-src/                       Aplicación React + Vite
+public/data/catalog.json          Catálogo clasificado que consume la app
+public/data/transcripts/          Segmentos con tiempo, cargados al abrir el teatro
+data/transcripts/                 Cache local de subtítulos en español
+data/llm_cache/                   Cache local de fichas LLM
+scripts/ingest.py                 Descarga la muestra pública y dispara la clasificación
+scripts/transcripts.py            Transcripciones reanudables en español
+scripts/classify_llm.py           Clasificador LLM agnóstico de proveedor
+scripts/classify.py               Formatos, temas, series y fusión de cache IA
+scripts/sync.py                   Punto de entrada para una sincronización diaria
+src/                              Aplicación React + Vite
 ```
 
 ## Licencia y uso del contenido
 
-Los videos, miniaturas y marcas pertenecen a sus titulares. Esta biblioteca solo organiza metadatos públicos y embebe el reproductor de YouTube.
+Los videos, miniaturas, subtítulos y marcas pertenecen a sus titulares. Esta biblioteca solo organiza metadatos públicos y embebe el reproductor de YouTube.

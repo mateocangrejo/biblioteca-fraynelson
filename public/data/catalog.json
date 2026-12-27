@@ -13,7 +13,9 @@
     "topics": 9,
     "formats": 11,
     "series": 46,
-    "channelVideosApprox": 18500
+    "channelVideosApprox": 18500,
+    "aiEnriched": 0,
+    "withTranscript": 0
   },
   "formats": [
     {
@@ -35647,9 +35649,12 @@
     "mode": "deterministic",
     "aiReady": true,
     "hooks": [
-      "YOUTUBE_API_KEY",
-      "BIBLIOTECA_LLM_URL",
+      "LLM_API_KEY",
+      "LLM_BASE_URL",
+      "LLM_MODEL",
       "transcripts"
-    ]
+    ],
+    "aiEnriched": 0,
+    "withTranscript": 0
   }
 }

@@ -7,6 +7,7 @@ export const EMPTY_FILTERS: Filters = {
   format: "",
   series: "",
   duration: "",
+  enriched: "",
   sort: "newest",
 };
 
@@ -18,6 +19,10 @@ export function videoHaystack(video: Video): string {
       video.seriesTitle ?? "",
       video.topicLabels.join(" "),
       video.tags.join(" "),
+      video.summary ?? "",
+      (video.subtopics ?? []).join(" "),
+      (video.scriptureRefs ?? []).join(" "),
+      (video.keyTakeaways ?? []).join(" "),
     ].join(" "),
   );
 }
@@ -25,15 +30,22 @@ export function videoHaystack(video: Video): string {
 export function filterVideos(videos: Video[], filters: Filters): Video[] {
   const query = fold(filters.query.trim());
   const tokens = query.split(/\s+/).filter(Boolean);
+  const phraseHit = Boolean(query.includes(" ") && videos.some((video) => videoHaystack(video).includes(query)));
 
   const filtered = videos.filter((video) => {
     if (filters.topic && !video.topics.includes(filters.topic)) return false;
     if (filters.format && video.format !== filters.format) return false;
     if (filters.series && video.seriesId !== filters.series) return false;
     if (filters.duration && video.durationBucket !== filters.duration) return false;
+    if (filters.enriched === "ai" && !video.aiEnriched) return false;
+    if (filters.enriched === "transcript" && !video.hasTranscript) return false;
     if (tokens.length) {
       const haystack = videoHaystack(video);
-      if (!tokens.every((token) => haystack.includes(token))) return false;
+      if (phraseHit) {
+        if (!haystack.includes(query)) return false;
+      } else if (!tokens.every((token) => haystack.includes(token))) {
+        return false;
+      }
     }
     return true;
   });
@@ -65,6 +77,10 @@ export function relatedVideos(catalog: Catalog, video: Video, limit = 8): Video[
       if (video.seriesId && item.seriesId === video.seriesId) score += 8;
       if (item.format === video.format) score += 3;
       score += item.topics.filter((topic) => video.topics.includes(topic)).length * 2;
+      const refs = video.scriptureRefs ?? [];
+      if (refs.length) {
+        score += (item.scriptureRefs ?? []).filter((ref) => refs.includes(ref)).length * 3;
+      }
       return { item, score };
     })
     .filter((row) => row.score > 0)
