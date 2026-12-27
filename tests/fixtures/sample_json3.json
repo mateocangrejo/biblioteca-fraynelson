@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "tStartMs": 0,
+      "dDurationMs": 1800,
+      "segs": [{ "utf8": "Bienvenidos a esta lectura." }]
+    },
+    {
+      "tStartMs": 1800,
+      "dDurationMs": 2200,
+      "segs": [{ "utf8": "Hoy meditamos" }, { "utf8": " el Evangelio." }]
+    },
+    {
+      "tStartMs": 4200,
+      "dDurationMs": 900,
+      "segs": [{ "utf8": "\n" }]
+    }
+  ]
+}

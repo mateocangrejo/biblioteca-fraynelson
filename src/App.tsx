@@ -225,7 +225,7 @@ export default function App() {
             <input
               value={filters.query}
               onChange={(event) => onSearch(event.target.value)}
-              placeholder="Buscar títulos, series…"
+              placeholder="Buscar títulos, series, citas…"
             />
           </label>
           <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
@@ -240,6 +240,18 @@ export default function App() {
                 {chip.label}
               </button>
             ))}
+            {(catalog.stats.aiEnriched ?? 0) > 0 && (
+              <button
+                type="button"
+                className={filters.enriched === "ai" ? "chip active" : "chip"}
+                onClick={() => {
+                  setFilters({ ...EMPTY_FILTERS, query: filters.query, enriched: filters.enriched === "ai" ? "" : "ai" });
+                  go("explorar");
+                }}
+              >
+                Ficha IA
+              </button>
+            )}
           </div>
         </header>
 
@@ -320,6 +332,11 @@ export default function App() {
           onOpenSeries={openSeries}
           onToggleSaved={(id) => setLibrary((prev) => toggleSaved(prev, id))}
           onToggleWatched={(id) => setLibrary((prev) => toggleWatched(prev, id))}
+          onSearchScripture={(ref) => {
+            setActiveVideo(null);
+            setFilters({ ...EMPTY_FILTERS, query: ref });
+            window.location.hash = "#/explorar";
+          }}
           theme={theme}
           onToggleTheme={toggleTheme}
         />

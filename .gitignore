@@ -8,5 +8,7 @@ __pycache__/
 *.pyc
 .venv/
 data/raw/
+data/transcripts/_state.json
+data/llm_cache/
 .vite/
 coverage/

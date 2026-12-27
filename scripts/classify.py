@@ -8,9 +8,11 @@ or an LLM batch classifier without changing the catalog schema.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
+import sys
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -18,6 +20,12 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from enrichment import enrich_catalog, load_llm_cache, load_transcript  # noqa: E402
+
 RAW_PATH = ROOT / "data" / "raw" / "catalog-raw.json"
 CATALOG_PATH = ROOT / "public" / "data" / "catalog.json"
 
@@ -274,19 +282,36 @@ def playlist_series_ok(title: str) -> bool:
     return True
 
 
-def llm_classify_batch(videos: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """Optional LLM hook. Enable with BIBLIOTECA_LLM_URL and BIBLIOTECA_LLM_KEY.
+def llm_classify_batch(videos: list[dict[str, Any]], *, invoke_missing: bool = False) -> list[dict[str, Any]] | None:
+    """Load cached LLM labels and, optionally, classify videos that still lack cache.
 
-    The endpoint should accept {"videos":[{"id","title","description"}]} and return
-    {"items":[{"id","format","topics","tags"}]}. If unset, classification stays
-    fully deterministic.
+    Real inference lives in classify_llm.py and talks to any OpenAI-compatible
+    Chat Completions API via LLM_API_KEY, LLM_BASE_URL and LLM_MODEL.
+    Videos without cache keep the deterministic labels.
     """
-    url = os.getenv("BIBLIOTECA_LLM_URL")
-    if not url:
-        return None
-    # Intentionally unimplemented in the prototype: keep a stable hook and fall back.
-    print("LLM hook configured but not invoked in the prototype; using deterministic labels.")
-    return None
+    cached: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    for video in videos:
+        payload = load_llm_cache(video["id"])
+        if payload:
+            cached.append({"id": video["id"], **payload})
+        else:
+            missing.append(video)
+
+    if invoke_missing and missing:
+        from classify_llm import classify_batch, llm_configured
+
+        if llm_configured():
+            print(f"Clasificando {len(missing)} videos sin cache LLM…")
+            classify_batch(missing, concurrency=int(os.getenv("LLM_CONCURRENCY") or 3))
+            for video in missing:
+                payload = load_llm_cache(video["id"])
+                if payload:
+                    cached.append({"id": video["id"], **payload})
+        else:
+            print("LLM solicitado, pero faltan LLM_API_KEY / LLM_BASE_URL. Se usa el clasificador determinista.")
+
+    return cached or None
 
 
 def youtube_api_enrich(_video_ids: list[str]) -> dict[str, Any]:
@@ -297,12 +322,16 @@ def youtube_api_enrich(_video_ids: list[str]) -> dict[str, Any]:
     return {}
 
 
-def transcript_hook(_video_id: str) -> str | None:
-    """Optional transcript extraction hook for later topic refinement."""
-    return None
+def transcript_hook(video_id: str) -> str | None:
+    """Return cached Spanish transcript text when scripts/transcripts.py has fetched it."""
+    payload = load_transcript(video_id)
+    if not payload:
+        return None
+    text = payload.get("fullText")
+    return text if isinstance(text, str) and text.strip() else None
 
 
-def build_catalog(raw: dict[str, Any]) -> dict[str, Any]:
+def build_catalog(raw: dict[str, Any], *, invoke_llm: bool = False) -> dict[str, Any]:
     rss_dates: dict[str, str] = raw.get("rssDates") or {}
     playlist_titles = {p["id"]: p["title"] for p in raw.get("playlists") or []}
     playlist_videos: dict[str, list[dict[str, Any]]] = raw.get("playlistVideos") or {}
@@ -330,7 +359,7 @@ def build_catalog(raw: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         fetched_dt = datetime.now(timezone.utc)
 
-    llm_items = llm_classify_batch(raw.get("videos") or [])
+    llm_items = llm_classify_batch(raw.get("videos") or [], invoke_missing=invoke_llm)
     llm_by_id = {item["id"]: item for item in (llm_items or []) if item.get("id")}
     youtube_api_enrich([v["id"] for v in raw.get("videos") or []])
 
@@ -486,15 +515,35 @@ def build_catalog(raw: dict[str, Any]) -> dict[str, Any]:
         "classification": {
             "mode": "deterministic",
             "aiReady": True,
-            "hooks": ["YOUTUBE_API_KEY", "BIBLIOTECA_LLM_URL", "transcripts"],
+            "hooks": ["YOUTUBE_API_KEY", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "transcripts"],
         },
     }
-    return catalog
+    return enrich_catalog(catalog)
+
+
+def rebuild_from_catalog(*, invoke_llm: bool = False) -> dict[str, Any]:
+    catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    if invoke_llm:
+        llm_classify_batch(catalog.get("videos") or [], invoke_missing=True)
+    return enrich_catalog(catalog)
 
 
 def main() -> None:
-    raw = json.loads(RAW_PATH.read_text(encoding="utf-8"))
-    catalog = build_catalog(raw)
+    parser = argparse.ArgumentParser(description="Clasifica el catálogo y fusiona cache LLM/transcripciones")
+    parser.add_argument("--from-catalog", action="store_true", help="Reenriquece public/data/catalog.json sin data/raw")
+    parser.add_argument("--llm", action="store_true", help="Clasifica con LLM los videos que aún no tienen cache")
+    args = parser.parse_args()
+
+    if args.from_catalog or not RAW_PATH.exists():
+        if not CATALOG_PATH.exists():
+            raise SystemExit("No hay data/raw/catalog-raw.json ni public/data/catalog.json")
+        if not RAW_PATH.exists():
+            print("No está data/raw/catalog-raw.json; se reenriquece el catálogo publicado.")
+        catalog = rebuild_from_catalog(invoke_llm=args.llm)
+    else:
+        raw = json.loads(RAW_PATH.read_text(encoding="utf-8"))
+        catalog = build_catalog(raw, invoke_llm=args.llm)
+
     CATALOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CATALOG_PATH.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(catalog["stats"], ensure_ascii=False, indent=2))

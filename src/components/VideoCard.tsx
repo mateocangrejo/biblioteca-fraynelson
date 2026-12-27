@@ -30,6 +30,8 @@ export function VideoCard({
         {video.duration != null && <span className="duration-badge">{formatDuration(video.duration)}</span>}
         {watched && <span className="watched-badge">Visto</span>}
         {saved && !watched && <span className="saved-badge">Mi Lista</span>}
+        {video.aiEnriched && <span className="ai-badge">IA</span>}
+        {!video.aiEnriched && video.hasTranscript && <span className="cc-badge">CC</span>}
       </div>
       <div className="media-body">
         <h3>{video.title}</h3>

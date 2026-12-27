@@ -8,7 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "ingest": "python3 scripts/ingest.py",
-    "classify": "python3 scripts/classify.py"
+    "classify": "python3 scripts/classify.py",
+    "transcripts": "python3 scripts/transcripts.py",
+    "classify-llm": "python3 scripts/classify_llm.py",
+    "test": "python3 -m pytest tests -q && npm run build"
   },
   "dependencies": {
     "react": "^19.1.0",

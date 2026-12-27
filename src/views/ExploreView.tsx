@@ -59,6 +59,13 @@ export function ExploreView({
           <option value="medios">Medios (15–45 min)</option>
           <option value="largos">Largos (45+ min)</option>
         </select>
+        {(catalog.stats.aiEnriched || catalog.stats.withTranscript) ? (
+          <select value={filters.enriched} onChange={(e) => onFilters({ ...filters, enriched: e.target.value })}>
+            <option value="">Toda ficha</option>
+            {catalog.stats.aiEnriched ? <option value="ai">Con ficha IA</option> : null}
+            {catalog.stats.withTranscript ? <option value="transcript">Con transcripción</option> : null}
+          </select>
+        ) : null}
         <select value={filters.sort} onChange={(e) => onFilters({ ...filters, sort: e.target.value as Filters["sort"] })}>
           <option value="newest">Más recientes</option>
           <option value="longest">Más largos</option>
