@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -282,13 +286,132 @@ def _pick_spanish_track(transcript_list: Any) -> Any:
     raise TranscriptUnavailable(str(last_error) if last_error else "no Spanish captions")
 
 
+def transcript_proxy_url() -> str:
+    return (os.getenv("TRANSCRIPT_PROXY_URL") or os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY") or "").strip()
+
+
+def supadata_api_key() -> str:
+    return (os.getenv("SUPADATA_API_KEY") or "").strip()
+
+
+def transcript_fetch_plan() -> list[str]:
+    """Preferred caption sources. Direct YouTube remains the local default."""
+    plan: list[str] = []
+    if supadata_api_key():
+        plan.append("supadata")
+    plan.append("youtube-transcript-api")
+    plan.append("yt-dlp")
+    return plan
+
+
+def transcript_api_client() -> Any:
+    from youtube_transcript_api import YouTubeTranscriptApi
+
+    proxy = transcript_proxy_url()
+    if not proxy:
+        return YouTubeTranscriptApi()
+    try:
+        from youtube_transcript_api.proxies import GenericProxyConfig
+    except ImportError:
+        return YouTubeTranscriptApi()
+    return YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy))
+
+
+def parse_supadata_segments(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    content = payload.get("content")
+    if isinstance(content, str):
+        text = clean_caption_text(content)
+        return [{"start": 0.0, "duration": 0.0, "text": text}] if text else []
+    if not isinstance(content, list):
+        return []
+    segments: list[dict[str, Any]] = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        text = clean_caption_text(str(item.get("text") or ""))
+        if not text:
+            continue
+        offset = item.get("offset", item.get("start", 0))
+        duration = item.get("duration", 0)
+        try:
+            start = float(offset)
+            dur = float(duration)
+        except (TypeError, ValueError):
+            continue
+        # Supadata timestamps are milliseconds.
+        start /= 1000.0
+        dur /= 1000.0
+        segments.append({"start": start, "duration": dur, "text": text})
+    return normalize_segments(segments)
+
+
+def _http_json(url: str, headers: dict[str, str], *, timeout: int = 45) -> tuple[int, dict[str, Any]]:
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+            return response.status, payload if isinstance(payload, dict) else {}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        try:
+            payload = json.loads(detail) if detail else {}
+        except json.JSONDecodeError:
+            payload = {"error": detail[:400]}
+        if not isinstance(payload, dict):
+            payload = {"error": detail[:400]}
+        return exc.code, payload
+
+
+def fetch_with_supadata(video_id: str, *, poll_attempts: int = 8, poll_delay: float = 1.0) -> dict[str, Any]:
+    key = supadata_api_key()
+    if not key:
+        raise TranscriptUnavailable("SUPADATA_API_KEY no está definida")
+
+    query = urllib.parse.urlencode(
+        {
+            "url": f"https://www.youtube.com/watch?v={video_id}",
+            "lang": "es",
+            "text": "false",
+            "mode": "native",
+        }
+    )
+    headers = {"x-api-key": key, "Accept": "application/json", "User-Agent": "BibliotecaFraynelson/1.0"}
+    status, payload = _http_json(f"https://api.supadata.ai/v1/transcript?{query}", headers)
+    if status == 202 and payload.get("jobId"):
+        job_id = str(payload["jobId"])
+        for _ in range(max(1, poll_attempts)):
+            time.sleep(poll_delay)
+            status, payload = _http_json(f"https://api.supadata.ai/v1/transcript/{urllib.parse.quote(job_id)}", headers)
+            state = str(payload.get("status") or "")
+            if status == 200 and state in {"", "completed"} and payload.get("content") is not None:
+                break
+            if state == "failed":
+                raise TranscriptUnavailable(str(payload.get("error") or "Supadata job failed"))
+        else:
+            raise TranscriptUnavailable(f"{video_id}: Supadata no terminó a tiempo")
+    if status >= 400:
+        raise TranscriptUnavailable(f"Supadata HTTP {status}: {payload.get('error') or payload}")
+
+    segments = parse_supadata_segments(payload)
+    language = str(payload.get("lang") or "es")
+    if language and not (language == "es" or language.startswith("es")):
+        raise TranscriptUnavailable(f"{video_id}: Supadata devolvió idioma {language}")
+    return build_transcript_payload(
+        video_id,
+        segments,
+        language=language or "es",
+        is_auto_generated=True,
+        source="supadata",
+    )
+
+
 def fetch_with_transcript_api(video_id: str) -> dict[str, Any]:
     try:
-        from youtube_transcript_api import YouTubeTranscriptApi
+        from youtube_transcript_api import YouTubeTranscriptApi  # noqa: F401
     except ImportError as exc:
         raise TranscriptUnavailable("youtube-transcript-api no está instalado") from exc
 
-    api = YouTubeTranscriptApi()
+    api = transcript_api_client()
     try:
         transcript_list = api.list(video_id)
         track = _pick_spanish_track(transcript_list)
@@ -347,6 +470,9 @@ def fetch_with_ytdlp(video_id: str) -> dict[str, Any]:
             outtmpl,
             url,
         ]
+        proxy = transcript_proxy_url()
+        if proxy:
+            cmd[-1:-1] = ["--proxy", proxy]
         proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
         combined = f"{proc.stdout}\n{proc.stderr}"
         if proc.returncode != 0:
@@ -390,20 +516,37 @@ def fetch_with_ytdlp(video_id: str) -> dict[str, Any]:
 
 def fetch_transcript(video_id: str) -> dict[str, Any]:
     errors: list[str] = []
+    blocked: TranscriptBlocked | None = None
+
+    if supadata_api_key():
+        try:
+            return fetch_with_supadata(video_id)
+        except TranscriptUnavailable as exc:
+            errors.append(f"supadata: {exc}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"supadata: {type(exc).__name__}: {exc}")
+
     try:
         return fetch_with_transcript_api(video_id)
-    except TranscriptBlocked:
-        raise
+    except TranscriptBlocked as exc:
+        blocked = exc
+        errors.append(f"youtube-transcript-api: {exc}")
     except TranscriptUnavailable as exc:
         errors.append(f"youtube-transcript-api: {exc}")
 
     try:
         return fetch_with_ytdlp(video_id)
-    except TranscriptBlocked:
-        raise
+    except TranscriptBlocked as exc:
+        blocked = exc
+        errors.append(f"yt-dlp: {exc}")
     except TranscriptUnavailable as exc:
         errors.append(f"yt-dlp: {exc}")
-        raise TranscriptUnavailable(" | ".join(errors)) from exc
+
+    if blocked and not supadata_api_key() and not transcript_proxy_url():
+        raise blocked
+    if blocked:
+        raise TranscriptUnavailable(" | ".join(errors) or str(blocked)) from blocked
+    raise TranscriptUnavailable(" | ".join(errors) or f"{video_id}: sin transcripción")
 
 
 def load_state() -> dict[str, Any]:
@@ -449,6 +592,13 @@ def main() -> int:
     )
     cached_total = sum(1 for video in catalog.get("videos") or [] if is_cached(video["id"]))
     print(f"Catálogo: {len(catalog.get('videos') or [])} videos. Cacheadas: {cached_total}. Pendientes en esta corrida: {len(selected)}.")
+    sources = transcript_fetch_plan()
+    proxy = transcript_proxy_url()
+    print(
+        "Fuentes: "
+        + ", ".join(sources)
+        + (f" · proxy {proxy.split('@')[-1]}" if proxy else " · descarga directa")
+    )
 
     state = load_state()
     fetched = 0

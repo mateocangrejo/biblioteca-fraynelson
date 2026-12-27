@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Daily sync entry point.
+"""Daily/weekly sync entry point.
 
-Prototype: refreshes the public slice and rebuilds the classified catalog.
-Scale-up path (documented in README): YouTube Data API v3 pagination over the
-uploads playlist, optional transcript extraction, and LLM batch labels.
+If YOUTUBE_API_KEY is set, pulls the uploads delta from YouTube Data API v3.
+Otherwise refreshes the public yt-dlp slice used by the static prototype.
+Cloud deploys should prefer .github/workflows/weekly-ingest.yml.
 """
 
-from ingest import main
+import os
+
+if os.getenv("YOUTUBE_API_KEY"):
+    from ingest_youtube_api import main
+else:
+    from ingest import main
 
 if __name__ == "__main__":
     main()

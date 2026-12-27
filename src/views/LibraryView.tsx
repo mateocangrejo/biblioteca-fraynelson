@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import type { Catalog, LibraryState, Video } from "../types";
-import { resolveVideos } from "../lib/browse";
+import { loadVideosByIds } from "../lib/data";
 import { VideoCard } from "../components/VideoCard";
 
 export function LibraryView({
@@ -13,12 +14,29 @@ export function LibraryView({
   onOpenVideo: (video: Video) => void;
   onBrowse: () => void;
 }) {
-  const saved = resolveVideos(catalog, library.saved);
-  const history = resolveVideos(
-    catalog,
-    library.history.map((entry) => entry.id),
-  );
-  const watched = resolveVideos(catalog, library.watched);
+  const [saved, setSaved] = useState<Video[]>([]);
+  const [history, setHistory] = useState<Video[]>([]);
+  const [watched, setWatched] = useState<Video[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      loadVideosByIds(library.saved, catalog),
+      loadVideosByIds(
+        library.history.map((entry) => entry.id),
+        catalog,
+      ),
+      loadVideosByIds(library.watched, catalog),
+    ]).then(([nextSaved, nextHistory, nextWatched]) => {
+      if (cancelled) return;
+      setSaved(nextSaved);
+      setHistory(nextHistory);
+      setWatched(nextWatched);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, library]);
 
   return (
     <section className="page-section">

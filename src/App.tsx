@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Catalog, Filters, LibraryState, RouteState, Video, ViewId } from "./types";
-import { EMPTY_FILTERS, filterVideos } from "./lib/search";
+import { EMPTY_FILTERS } from "./lib/search";
 import { loadLibrary, recordWatch, saveLibrary, toggleSaved, toggleWatched } from "./lib/library";
 import { applyTheme, loadTheme, saveTheme, type ThemeId } from "./lib/theme";
 import { formatNumber } from "./lib/format";
+import {
+  EXPLORE_PAGE_SIZE,
+  loadCatalog,
+  loadHomeSnapshot,
+  loadVideo,
+  searchVideos,
+  type HomeSnapshot,
+} from "./lib/data";
 import { PlayerTheater } from "./components/PlayerTheater";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { IconHome, IconLibrary, IconSearch, IconSeries, IconTopics } from "./components/Icons";
@@ -45,6 +53,14 @@ function parseHash(prev: RouteState): RouteState {
 
 const INITIAL_ROUTE: RouteState = { view: "inicio", videoId: null, seriesId: null, topicId: null };
 
+const EMPTY_HOME: HomeSnapshot = {
+  heroSeries: null,
+  heroVideo: null,
+  featuredSeries: [],
+  formatRails: {},
+  topicRails: {},
+};
+
 export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,14 +69,19 @@ export default function App() {
   const [library, setLibrary] = useState<LibraryState>(() => loadLibrary());
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
+  const [home, setHome] = useState<HomeSnapshot>(EMPTY_HOME);
+  const [continueWatching, setContinueWatching] = useState<Video[]>([]);
+  const [savedVideos, setSavedVideos] = useState<Video[]>([]);
+  const [exploreVideos, setExploreVideos] = useState<Video[]>([]);
+  const [exploreTotal, setExploreTotal] = useState(0);
+  const [explorePage, setExplorePage] = useState(0);
+  const [explorePaginated, setExplorePaginated] = useState(false);
+  const [exploreLoading, setExploreLoading] = useState(false);
+  const [homeReady, setHomeReady] = useState(false);
 
   useEffect(() => {
-    fetch("/data/catalog.json")
-      .then((res) => {
-        if (!res.ok) throw new Error("No se pudo cargar el catálogo.");
-        return res.json();
-      })
-      .then((data: Catalog) => setCatalog(data))
+    loadCatalog()
+      .then((data) => setCatalog(data))
       .catch((err: Error) => setError(err.message));
   }, []);
 
@@ -93,12 +114,18 @@ export default function App() {
       setFilters((prev) => ({ ...prev, topic: route.topicId ?? "" }));
     }
     if (route.videoId) {
-      const found = catalog.videos.find((video) => video.id === route.videoId) ?? null;
-      setActiveVideo(found);
-      if (found) setLibrary((prev) => recordWatch(prev, found.id));
-    } else {
-      setActiveVideo(null);
+      let cancelled = false;
+      loadVideo(route.videoId, catalog).then((found) => {
+        if (cancelled) return;
+        setActiveVideo(found);
+        if (found) setLibrary((prev) => recordWatch(prev, found.id));
+      });
+      return () => {
+        cancelled = true;
+      };
     }
+    setActiveVideo(null);
+    return undefined;
   }, [catalog, route.topicId, route.videoId]);
 
   useEffect(() => {
@@ -109,14 +136,66 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [route.seriesId, route.view]);
 
-  const videosById = useMemo(() => {
-    return new Map((catalog?.videos ?? []).map((video) => [video.id, video]));
-  }, [catalog]);
+  useEffect(() => {
+    if (!catalog) return;
+    let cancelled = false;
+    loadHomeSnapshot(
+      catalog,
+      library.history.map((entry) => entry.id),
+      library.saved,
+    )
+      .then((payload) => {
+        if (cancelled) return;
+        setHome(payload.home);
+        setContinueWatching(payload.continueWatching);
+        setSavedVideos(payload.saved);
+        setHomeReady(true);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, library.history, library.saved]);
 
-  const filtered = useMemo(() => {
-    if (!catalog) return [];
-    return filterVideos(catalog.videos, filters);
-  }, [catalog, filters]);
+  useEffect(() => {
+    setExplorePage(0);
+  }, [filters]);
+
+  useEffect(() => {
+    if (!catalog || route.view !== "explorar") return;
+    let cancelled = false;
+    setExploreLoading(true);
+    const handle = window.setTimeout(() => {
+      searchVideos(catalog, filters, explorePage, EXPLORE_PAGE_SIZE)
+        .then((page) => {
+          if (cancelled) return;
+          setExploreVideos(page.videos);
+          setExploreTotal(page.total);
+          setExplorePaginated(page.paginated);
+        })
+        .catch((err: Error) => {
+          if (!cancelled) setError(err.message);
+        })
+        .finally(() => {
+          if (!cancelled) setExploreLoading(false);
+        });
+    }, filters.query ? 180 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [catalog, filters, explorePage, route.view]);
+
+  const videosById = useMemo(() => {
+    const map = new Map((catalog?.videos ?? []).map((video) => [video.id, video]));
+    for (const video of [...exploreVideos, ...continueWatching, ...savedVideos, home.heroVideo].filter(Boolean)) {
+      if (video) map.set(video.id, video);
+    }
+    if (activeVideo) map.set(activeVideo.id, activeVideo);
+    return map;
+  }, [catalog, exploreVideos, continueWatching, savedVideos, home.heroVideo, activeVideo]);
 
   function go(view: ViewId) {
     window.location.hash = view === "inicio" ? "#/" : `#/${view}`;
@@ -161,6 +240,10 @@ export default function App() {
     if (route.view !== "explorar" && query.trim()) go("explorar");
   }
 
+  function onFilters(next: Filters) {
+    setFilters(next);
+  }
+
   if (error) {
     return (
       <main className="status-screen">
@@ -169,7 +252,7 @@ export default function App() {
     );
   }
 
-  if (!catalog) {
+  if (!catalog || !homeReady) {
     return (
       <main className="status-screen">
         <p>Abriendo la biblioteca…</p>
@@ -258,7 +341,9 @@ export default function App() {
         <main>
           {route.view === "inicio" && (
             <HomeView
-              catalog={catalog}
+              home={home}
+              continueWatching={continueWatching}
+              saved={savedVideos}
               library={library}
               onOpenVideo={openVideo}
               onOpenSeries={openSeries}
@@ -274,9 +359,15 @@ export default function App() {
             <ExploreView
               catalog={catalog}
               filters={filters}
-              videos={filtered}
+              videos={exploreVideos}
+              total={exploreTotal}
+              page={explorePage}
+              pageSize={EXPLORE_PAGE_SIZE}
+              paginated={explorePaginated}
+              loading={exploreLoading}
               library={library}
-              onFilters={setFilters}
+              onFilters={onFilters}
+              onPage={setExplorePage}
               onOpenVideo={openVideo}
             />
           )}

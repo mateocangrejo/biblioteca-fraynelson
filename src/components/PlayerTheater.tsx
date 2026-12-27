@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Catalog, LibraryState, TranscriptFile, Video } from "../types";
 import { formatDate, formatDuration, formatViews } from "../lib/format";
-import { relatedVideos, seriesEpisodes } from "../lib/search";
+import { loadRelatedVideos, loadSeriesEpisodes } from "../lib/data";
 import type { ThemeId } from "../lib/theme";
 import { loadTranscript } from "../lib/transcripts";
 import { IconCheck, IconClose, IconPlus } from "./Icons";
@@ -34,28 +34,50 @@ export function PlayerTheater({
   theme: ThemeId;
   onToggleTheme: () => void;
 }) {
-  const episodes = video.seriesId ? seriesEpisodes(catalog, video.seriesId) : [];
-  const remaining = episodes.filter((episode) => episode.id !== video.id);
-  const related = relatedVideos(catalog, video, 10);
-  const queue = remaining.length ? remaining : related;
-  const queueTitle = remaining.length ? "A continuación" : "Relacionados";
   const saved = library.saved.includes(video.id);
   const watched = library.watched.includes(video.id);
   const [startSeconds, setStartSeconds] = useState(0);
   const [transcript, setTranscript] = useState<TranscriptFile | null>(null);
+  const [queue, setQueue] = useState<Video[]>([]);
+  const [queueTitle, setQueueTitle] = useState("Relacionados");
 
   useEffect(() => {
     setStartSeconds(0);
     setTranscript(null);
-    if (!video.hasTranscript) return;
     let cancelled = false;
-    loadTranscript(video.id).then((payload) => {
-      if (!cancelled) setTranscript(payload);
+    if (video.hasTranscript) {
+      loadTranscript(video.id).then((payload) => {
+        if (!cancelled) setTranscript(payload);
+      });
+    }
+    const loadQueue = async () => {
+      if (video.seriesId) {
+        const episodes = await loadSeriesEpisodes(video.seriesId, catalog);
+        const remaining = episodes.filter((episode) => episode.id !== video.id);
+        if (remaining.length) {
+          if (!cancelled) {
+            setQueue(remaining);
+            setQueueTitle("A continuación");
+          }
+          return;
+        }
+      }
+      const related = await loadRelatedVideos(video, catalog, 10);
+      if (!cancelled) {
+        setQueue(related);
+        setQueueTitle("Relacionados");
+      }
+    };
+    loadQueue().catch(() => {
+      if (!cancelled) {
+        setQueue([]);
+        setQueueTitle("Relacionados");
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [video.id, video.hasTranscript]);
+  }, [catalog, video]);
 
   const embedSrc = `${video.embedUrl}?rel=0&autoplay=1${startSeconds > 0 ? `&start=${startSeconds}` : ""}`;
 
