@@ -245,6 +245,7 @@ def select_videos(
     limit: int | None = None,
     skip_cached: bool = True,
     cache_dir: Path | None = None,
+    skip_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     videos = list(catalog.get("videos") or [])
     if ids:
@@ -255,6 +256,9 @@ def select_videos(
             print(f"Aviso: IDs no encontrados en el catálogo: {', '.join(missing)}")
     if skip_cached:
         videos = [video for video in videos if not is_cached(video["id"], cache_dir)]
+        remote_done = skip_ids or set()
+        if remote_done:
+            videos = [video for video in videos if video.get("id") not in remote_done]
     if prioritize:
         videos.sort(key=priority_score, reverse=True)
     if limit is not None:
@@ -583,12 +587,20 @@ def main() -> int:
 
     catalog = load_json(args.catalog)
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    skip_ids: set[str] = set()
+    if not args.force:
+        from sync_supabase import fetch_remote_transcript_ids
+
+        skip_ids = fetch_remote_transcript_ids()
+        if skip_ids:
+            print(f"Se omiten {len(skip_ids)} videos que ya tienen transcripción en Supabase.")
     selected = select_videos(
         catalog,
         ids=parse_ids(args.ids),
         prioritize=args.prioritize,
         limit=args.limit,
         skip_cached=not args.force,
+        skip_ids=skip_ids,
     )
     cached_total = sum(1 for video in catalog.get("videos") or [] if is_cached(video["id"]))
     print(f"Catálogo: {len(catalog.get('videos') or [])} videos. Cacheadas: {cached_total}. Pendientes en esta corrida: {len(selected)}.")
