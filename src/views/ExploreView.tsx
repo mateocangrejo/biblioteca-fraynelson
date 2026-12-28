@@ -6,24 +6,40 @@ export function ExploreView({
   catalog,
   filters,
   videos,
+  total,
+  page,
+  pageSize,
+  paginated,
+  loading,
   library,
   onFilters,
+  onPage,
   onOpenVideo,
 }: {
   catalog: Catalog;
   filters: Filters;
   videos: Video[];
+  total: number;
+  page: number;
+  pageSize: number;
+  paginated: boolean;
+  loading: boolean;
   library: LibraryState;
   onFilters: (filters: Filters) => void;
+  onPage: (page: number) => void;
   onOpenVideo: (video: Video) => void;
 }) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
   return (
     <section className="page-section">
       <div className="page-head">
         <div>
           <p className="eyebrow">Catálogo</p>
           <h1>Explorar</h1>
-          <p>{videos.length} videos coinciden con tu búsqueda.</p>
+          <p>
+            {loading ? "Buscando en el catálogo…" : `${total} videos coinciden con tu búsqueda.`}
+          </p>
         </div>
       </div>
 
@@ -76,7 +92,7 @@ export function ExploreView({
         </button>
       </div>
 
-      {videos.length === 0 ? (
+      {videos.length === 0 && !loading ? (
         <p className="empty">No hay videos con esos filtros. Prueba otra palabra o limpia la búsqueda.</p>
       ) : (
         <div className="media-grid">
@@ -89,6 +105,25 @@ export function ExploreView({
               saved={library.saved.includes(video.id)}
             />
           ))}
+        </div>
+      )}
+
+      {paginated && total > pageSize && (
+        <div className="pager">
+          <button type="button" className="btn ghost" disabled={page <= 0} onClick={() => onPage(page - 1)}>
+            Anterior
+          </button>
+          <span>
+            Página {page + 1} de {pageCount}
+          </span>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={page + 1 >= pageCount}
+            onClick={() => onPage(page + 1)}
+          >
+            Siguiente
+          </button>
         </div>
       )}
     </section>

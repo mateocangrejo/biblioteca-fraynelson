@@ -1,13 +1,6 @@
-import type { Catalog, LibraryState, Video } from "../types";
-import {
-  featuredSeries,
-  HOME_FORMAT_RAILS,
-  HOME_TOPIC_RAILS,
-  pickHero,
-  resolveVideos,
-  videosForFormat,
-  videosForTopic,
-} from "../lib/browse";
+import type { LibraryState, Video } from "../types";
+import { HOME_FORMAT_RAILS, HOME_TOPIC_RAILS } from "../lib/browse";
+import type { HomeSnapshot } from "../lib/data";
 import { formatDuration } from "../lib/format";
 import { Rail } from "../components/Rail";
 import { SeriesCard, VideoCard } from "../components/VideoCard";
@@ -15,7 +8,9 @@ import { IconPlay, IconPlus } from "../components/Icons";
 import { Thumb } from "../components/Thumb";
 
 export function HomeView({
-  catalog,
+  home,
+  continueWatching,
+  saved,
   library,
   onOpenVideo,
   onOpenSeries,
@@ -25,7 +20,9 @@ export function HomeView({
   onOpenLibrary,
   onToggleSaved,
 }: {
-  catalog: Catalog;
+  home: HomeSnapshot;
+  continueWatching: Video[];
+  saved: Video[];
   library: LibraryState;
   onOpenVideo: (video: Video) => void;
   onOpenSeries: (id: string) => void;
@@ -35,59 +32,52 @@ export function HomeView({
   onOpenLibrary: () => void;
   onToggleSaved: (id: string) => void;
 }) {
-  const hero = pickHero(catalog);
-  const continueWatching = resolveVideos(
-    catalog,
-    library.history.map((entry) => entry.id),
-  );
-  const saved = resolveVideos(catalog, library.saved);
-  const series = featuredSeries(catalog);
-  const heroSaved = hero.video ? library.saved.includes(hero.video.id) : false;
+  const heroVideo = home.heroVideo;
+  const heroSeries = home.heroSeries;
+  const heroSaved = heroVideo ? library.saved.includes(heroVideo.id) : false;
 
   return (
     <div className="home-view">
-      {hero.video && (
+      {heroVideo && (
         <section className="hero-banner">
           <div
             className="hero-backdrop"
-            style={{ backgroundImage: `url(${hero.series?.cover ?? hero.video.thumbnail})` }}
+            style={{ backgroundImage: `url(${heroSeries?.cover ?? heroVideo.thumbnail})` }}
           />
           <div className="hero-scrim" />
           <div className="hero-copy">
-            <p className="eyebrow">Destacado · {hero.video.formatLabel}</p>
-            <h1>{hero.series?.title ?? hero.video.title}</h1>
+            <p className="eyebrow">Destacado · {heroVideo.formatLabel}</p>
+            <h1>{heroSeries?.title ?? heroVideo.title}</h1>
             <p className="hero-sub">
-              {hero.series
-                ? `${hero.series.episodeCount} episodios · ${hero.video.title}`
-                : hero.video.title}
+              {heroSeries ? `${heroSeries.episodeCount} episodios · ${heroVideo.title}` : heroVideo.title}
             </p>
             <div className="pills">
-              <span className="pill format">{hero.video.formatLabel}</span>
-              {hero.video.topicLabels.map((label) => (
+              <span className="pill format">{heroVideo.formatLabel}</span>
+              {heroVideo.topicLabels.map((label) => (
                 <span key={label} className="pill">
                   {label}
                 </span>
               ))}
-              <span className="pill">{formatDuration(hero.video.duration)}</span>
+              <span className="pill">{formatDuration(heroVideo.duration)}</span>
             </div>
             <div className="hero-actions">
-              <button type="button" className="btn gold" onClick={() => onOpenVideo(hero.video!)}>
+              <button type="button" className="btn gold" onClick={() => onOpenVideo(heroVideo)}>
                 <IconPlay />
                 Reproducir
               </button>
-              <button type="button" className="btn ghost" onClick={() => onToggleSaved(hero.video!.id)}>
+              <button type="button" className="btn ghost" onClick={() => onToggleSaved(heroVideo.id)}>
                 <IconPlus />
                 {heroSaved ? "En Mi Lista" : "Mi Lista"}
               </button>
-              {hero.series && (
-                <button type="button" className="btn ghost" onClick={() => onOpenSeries(hero.series!.id)}>
+              {heroSeries && (
+                <button type="button" className="btn ghost" onClick={() => onOpenSeries(heroSeries.id)}>
                   Ver serie
                 </button>
               )}
             </div>
           </div>
           <div className="hero-art">
-            <Thumb src={hero.series?.cover ?? hero.video.thumbnail} />
+            <Thumb src={heroSeries?.cover ?? heroVideo.thumbnail} />
           </div>
         </section>
       )}
@@ -124,7 +114,7 @@ export function HomeView({
         )}
 
         <Rail title="Cursos y Series destacadas" onSeeAll={onBrowseSeries}>
-          {series.map((item) => (
+          {home.featuredSeries.map((item) => (
             <SeriesCard
               key={item.id}
               title={item.title}
@@ -137,7 +127,7 @@ export function HomeView({
 
         {HOME_FORMAT_RAILS.map((rail) => (
           <Rail key={rail.format} title={rail.title} onSeeAll={() => onBrowseFormat(rail.format)}>
-            {videosForFormat(catalog, rail.format).map((video) => (
+            {(home.formatRails[rail.format] ?? []).map((video) => (
               <VideoCard
                 key={video.id}
                 video={video}
@@ -152,7 +142,7 @@ export function HomeView({
 
         {HOME_TOPIC_RAILS.map((rail) => (
           <Rail key={rail.topic} title={rail.title} onSeeAll={() => onBrowseTopic(rail.topic)}>
-            {videosForTopic(catalog, rail.topic).map((video) => (
+            {(home.topicRails[rail.topic] ?? []).map((video) => (
               <VideoCard
                 key={video.id}
                 video={video}

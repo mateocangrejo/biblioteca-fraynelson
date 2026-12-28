@@ -8,12 +8,15 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "ingest": "python3 scripts/ingest.py",
+    "ingest-api": "python3 scripts/ingest_youtube_api.py --incremental",
     "classify": "python3 scripts/classify.py",
     "transcripts": "python3 scripts/transcripts.py",
     "classify-llm": "python3 scripts/classify_llm.py",
+    "sync-supabase": "python3 scripts/sync_supabase.py",
     "test": "python3 -m pytest tests -q && npm run build"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

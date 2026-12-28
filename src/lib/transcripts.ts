@@ -1,26 +1,13 @@
 import type { TranscriptFile } from "../types";
+import { loadTranscript as loadTranscriptFromSource } from "./data";
 
 const cache = new Map<string, TranscriptFile | null>();
 
 export async function loadTranscript(videoId: string): Promise<TranscriptFile | null> {
   if (cache.has(videoId)) return cache.get(videoId) ?? null;
-  try {
-    const response = await fetch(`/data/transcripts/${videoId}.json`);
-    if (!response.ok) {
-      cache.set(videoId, null);
-      return null;
-    }
-    const payload = (await response.json()) as TranscriptFile;
-    if (!payload?.segments?.length) {
-      cache.set(videoId, null);
-      return null;
-    }
-    cache.set(videoId, payload);
-    return payload;
-  } catch {
-    cache.set(videoId, null);
-    return null;
-  }
+  const payload = await loadTranscriptFromSource(videoId);
+  cache.set(videoId, payload);
+  return payload;
 }
 
 export function formatTimestamp(seconds: number): string {

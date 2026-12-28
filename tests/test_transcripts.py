@@ -12,9 +12,12 @@ from transcripts import (  # noqa: E402
     looks_blocked,
     normalize_segments,
     parse_json3,
+    parse_supadata_segments,
     parse_vtt,
     priority_score,
     select_videos,
+    transcript_fetch_plan,
+    transcript_proxy_url,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -85,3 +88,32 @@ def test_block_detection() -> None:
     assert looks_blocked("YouTube is blocking requests from your IP")
     assert looks_blocked("IpBlocked: cloud provider")
     assert not looks_blocked("No transcripts were found for es")
+
+
+def test_parse_supadata_segments_converts_milliseconds() -> None:
+    segments = parse_supadata_segments(
+        {
+            "lang": "es",
+            "content": [
+                {"text": "Bienvenidos.", "offset": 0, "duration": 1500},
+                {"text": "  Evangelio de hoy. ", "offset": 1800, "duration": 2200},
+                {"text": "   ", "offset": 4000, "duration": 500},
+            ],
+        }
+    )
+    assert len(segments) == 2
+    assert segments[0]["text"] == "Bienvenidos."
+    assert segments[1]["start"] == 1.8
+    assert segments[1]["duration"] == 2.2
+
+
+def test_transcript_fetch_plan_prefers_supadata(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.delenv("SUPADATA_API_KEY", raising=False)
+    monkeypatch.delenv("TRANSCRIPT_PROXY_URL", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    assert transcript_fetch_plan() == ["youtube-transcript-api", "yt-dlp"]
+    monkeypatch.setenv("SUPADATA_API_KEY", "sd-test")
+    monkeypatch.setenv("TRANSCRIPT_PROXY_URL", "http://user:pass@proxy.example:8080")
+    assert transcript_fetch_plan()[0] == "supadata"
+    assert transcript_proxy_url().endswith("proxy.example:8080")

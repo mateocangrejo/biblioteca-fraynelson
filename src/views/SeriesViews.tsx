@@ -1,7 +1,8 @@
+import { useEffect, useState } from "react";
 import type { Catalog, LibraryState, Video } from "../types";
 import { formatDuration, formatRuntime } from "../lib/format";
 import { seriesRuntimeSeconds } from "../lib/browse";
-import { seriesEpisodes } from "../lib/search";
+import { loadSeriesEpisodes } from "../lib/data";
 import { SeriesCard } from "../components/VideoCard";
 import { IconCheck, IconPlay } from "../components/Icons";
 import { Thumb } from "../components/Thumb";
@@ -51,7 +52,24 @@ export function SeriesDetail({
   onOpenVideo: (video: Video) => void;
 }) {
   const series = catalog.series.find((item) => item.id === seriesId);
-  const episodes = seriesEpisodes(catalog, seriesId);
+  const [episodes, setEpisodes] = useState<Video[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    loadSeriesEpisodes(seriesId, catalog)
+      .then((rows) => {
+        if (!cancelled) setEpisodes(rows);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, seriesId]);
+
   if (!series) return <p className="empty">No encontramos esa serie.</p>;
 
   const runtime = seriesRuntimeSeconds(episodes);
@@ -87,29 +105,33 @@ export function SeriesDetail({
         </div>
       </div>
 
-      <ol className="episode-list">
-        {episodes.map((video, index) => {
-          const watched = library.watched.includes(video.id);
-          return (
-            <li key={video.id}>
-              <button type="button" onClick={() => onOpenVideo(video)}>
-                <span className="episode-num">{video.episode ?? index + 1}</span>
-                <Thumb src={video.thumbnail} />
-                <span className="episode-copy">
-                  <strong>{video.title}</strong>
-                  <small>
-                    {formatDuration(video.duration)} · {video.formatLabel}
-                    {watched ? " · Visto" : ""}
-                  </small>
-                </span>
-                <span className={watched ? "episode-status watched" : "episode-status"}>
-                  {watched ? <IconCheck /> : <IconPlay />}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      {loading ? (
+        <p className="empty">Cargando episodios…</p>
+      ) : (
+        <ol className="episode-list">
+          {episodes.map((video, index) => {
+            const watched = library.watched.includes(video.id);
+            return (
+              <li key={video.id}>
+                <button type="button" onClick={() => onOpenVideo(video)}>
+                  <span className="episode-num">{video.episode ?? index + 1}</span>
+                  <Thumb src={video.thumbnail} />
+                  <span className="episode-copy">
+                    <strong>{video.title}</strong>
+                    <small>
+                      {formatDuration(video.duration)} · {video.formatLabel}
+                      {watched ? " · Visto" : ""}
+                    </small>
+                  </span>
+                  <span className={watched ? "episode-status watched" : "episode-status"}>
+                    {watched ? <IconCheck /> : <IconPlay />}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </section>
   );
 }

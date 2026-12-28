@@ -6,6 +6,8 @@ La aplicación **no descarga ni rehospeda videos**. Cada ficha abre el reproduct
 
 El catálogo incluido en este repositorio es una **muestra real** del canal (cientos de videos recientes, shorts, transmisiones y listas de cursos/series), clasificada por formato, tema y serie.
 
+La app funciona sin backend: si no hay `VITE_SUPABASE_URL` ni `VITE_SUPABASE_ANON_KEY`, lee `public/data/catalog.json`. Para el plan gratuito en la nube (Supabase, GitHub Actions, Vercel o Cloudflare Pages) sigue [DEPLOY.md](DEPLOY.md).
+
 ## Qué incluye el prototipo
 
 - Interfaz de streaming en español, usable en escritorio y móvil, con modo oscuro por defecto y modo claro opcional.
@@ -158,27 +160,20 @@ Por cada video el modelo devuelve `summary`, `topics`, `subtopics`, `scriptureRe
 
 La vía por defecto es determinista (títulos, duración, listas y palabras clave). Si hay cache LLM o transcripciones, se fusionan al reconstruir el catálogo.
 
-## Cómo escalar a los ~18.500 videos y sincronizar a diario
+## Nube en plan gratuito
 
-1. **Ingesta completa con YouTube Data API v3** (cuando haya `YOUTUBE_API_KEY`):
-   - Resolver el canal `@fraynelson`.
-   - Paginar `playlistItems.list` sobre la lista de subidas (`UU…`).
-   - Pedir `videos.list` en lotes de 50 para duración ISO-8601, vistas, descripción y etiquetas.
-   - Paginar `playlists.list` + `playlistItems.list` para series oficiales.
-2. **Sincronización diaria**:
-   - Comparar el feed RSS o `playlistItems` de subidas contra el catálogo local.
-   - Insertar solo IDs nuevos y reclasificar el delta.
-   - Programar `python3 scripts/sync.py` en cron o un worker.
-3. **Transcripciones**:
-   - Ejecutar `python3 scripts/transcripts.py --prioritize` desde una red residencial si YouTube bloquea la IP del servidor.
-   - Usar el texto para desambiguar temas en videos con títulos genéricos.
-4. **Clasificación por lotes con LLM**:
-   - Definir `LLM_API_KEY`, `LLM_BASE_URL` y `LLM_MODEL`.
-   - Estimar costo con `--dry-run` y clasificar con `scripts/classify_llm.py`.
-   - Conservar la clasificación determinista como respaldo si el modelo no responde.
-5. **Almacenamiento**:
-   - El prototipo usa JSON estático para carga inmediata.
-   - A escala, conviene SQLite/Postgres con índices de búsqueda (título, tema, serie, cita bíblica) y el mismo esquema de catálogo para el frontend.
+Cuando existan las variables de Supabase, el frontend pide rieles, facetas, búsqueda paginada y transcripciones bajo demanda. El JSON estático sigue siendo el respaldo local.
+
+```bash
+python3 scripts/ingest_youtube_api.py --incremental --max-results 50
+python3 scripts/transcripts.py --prioritize --limit 25
+python3 scripts/classify_llm.py --limit 25 --rebuild-catalog
+python3 scripts/sync_supabase.py --seed-from-catalog
+```
+
+`scripts/ingest_youtube_api.py` usa `YOUTUBE_API_KEY` y la lista de subidas `UU8BDeEogqEhK29bVPQeWzKA`. Si no hay clave, termina sin error y deja el catálogo como está. `scripts/transcripts.py` acepta `SUPADATA_API_KEY` y `TRANSCRIPT_PROXY_URL`; en un Mac sigue intentando YouTube directo.
+
+El workflow `.github/workflows/weekly-ingest.yml` corre los lunes a las 11:00 UTC. La checklist de lanzamiento está en [DEPLOY.md](DEPLOY.md).
 
 ## Pruebas
 
@@ -196,10 +191,13 @@ public/data/transcripts/          Segmentos con tiempo, cargados al abrir el tea
 data/transcripts/                 Cache local de subtítulos en español
 data/llm_cache/                   Cache local de fichas LLM
 scripts/ingest.py                 Descarga la muestra pública y dispara la clasificación
+scripts/ingest_youtube_api.py     Ingesta incremental con YouTube Data API v3
 scripts/transcripts.py            Transcripciones reanudables en español
 scripts/classify_llm.py           Clasificador LLM agnóstico de proveedor
 scripts/classify.py               Formatos, temas, series y fusión de cache IA
-scripts/sync.py                   Punto de entrada para una sincronización diaria
+scripts/sync.py                   Punto de entrada para una sincronización
+scripts/sync_supabase.py          Upsert del catálogo hacia Supabase
+supabase/migrations/001_initial.sql  Esquema, búsqueda en español y RLS
 src/                              Aplicación React + Vite
 ```
 
