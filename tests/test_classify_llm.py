@@ -148,6 +148,20 @@ def test_select_videos_skips_cached(tmp_path: Path, monkeypatch) -> None:
     assert [video["id"] for video in selected] == ["fresh"]
 
 
+def test_select_videos_skips_remote_ai_enriched(monkeypatch) -> None:
+    monkeypatch.setattr("classify_llm.load_llm_cache", lambda video_id: None)
+    catalog = {
+        "videos": [
+            {"id": "already-ai", "duration": 400, "isShort": False},
+            {"id": "fresh", "duration": 200, "isShort": False},
+        ]
+    }
+    selected = select_videos(catalog, ids=None, limit=None, force=False, skip_ids={"already-ai"})
+    assert [video["id"] for video in selected] == ["fresh"]
+    forced = select_videos(catalog, ids=None, limit=None, force=True, skip_ids={"already-ai"})
+    assert {video["id"] for video in forced} == {"already-ai", "fresh"}
+
+
 def test_local_ollama_does_not_need_real_key(monkeypatch) -> None:
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("BIBLIOTECA_LLM_KEY", raising=False)

@@ -260,6 +260,7 @@ def select_videos(
     ids: list[str] | None,
     limit: int | None,
     force: bool,
+    skip_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     videos = list(catalog.get("videos") or [])
     if ids:
@@ -267,6 +268,9 @@ def select_videos(
         videos = [video for video in videos if video.get("id") in wanted]
     if not force:
         videos = [video for video in videos if load_llm_cache(video["id"]) is None]
+        remote_done = skip_ids or set()
+        if remote_done:
+            videos = [video for video in videos if video.get("id") not in remote_done]
     # Prefer videos that already have transcripts, then long-form talks.
     videos.sort(
         key=lambda video: (
@@ -351,7 +355,20 @@ def main() -> int:
     args = parser.parse_args()
 
     catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    selected = select_videos(catalog, ids=parse_ids(args.ids), limit=args.limit, force=args.force)
+    skip_ids: set[str] = set()
+    if not args.force:
+        from sync_supabase import fetch_remote_ai_enriched_ids
+
+        skip_ids = fetch_remote_ai_enriched_ids()
+        if skip_ids:
+            print(f"Se omiten {len(skip_ids)} videos ya enriquecidos en Supabase.")
+    selected = select_videos(
+        catalog,
+        ids=parse_ids(args.ids),
+        limit=args.limit,
+        force=args.force,
+        skip_ids=skip_ids,
+    )
     cfg = llm_config()
     print(f"Proveedor: {cfg['base_url']} · modelo: {cfg['model']} · pendientes: {len(selected)}")
 

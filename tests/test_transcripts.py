@@ -84,6 +84,33 @@ def test_select_videos_skips_cache_and_respects_limit(tmp_path: Path) -> None:
     assert [video["id"] for video in selected] == ["keep"]
 
 
+def test_select_videos_skips_remote_transcripts(tmp_path: Path) -> None:
+    catalog = {
+        "videos": [
+            {"id": "remote", "format": "charlas", "duration": 2400, "isShort": False},
+            {"id": "keep", "format": "charlas", "duration": 2000, "isShort": False},
+        ]
+    }
+    cache_dir = tmp_path / "transcripts"
+    cache_dir.mkdir()
+    selected = select_videos(
+        catalog,
+        prioritize=True,
+        skip_cached=True,
+        cache_dir=cache_dir,
+        skip_ids={"remote"},
+    )
+    assert [video["id"] for video in selected] == ["keep"]
+    forced = select_videos(
+        catalog,
+        prioritize=True,
+        skip_cached=False,
+        cache_dir=cache_dir,
+        skip_ids={"remote"},
+    )
+    assert {video["id"] for video in forced} == {"remote", "keep"}
+
+
 def test_block_detection() -> None:
     assert looks_blocked("YouTube is blocking requests from your IP")
     assert looks_blocked("IpBlocked: cloud provider")

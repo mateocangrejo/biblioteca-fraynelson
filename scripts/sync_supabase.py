@@ -3,7 +3,9 @@
 
 Uses only the Python standard library. Requires SUPABASE_URL and
 SUPABASE_SERVICE_ROLE_KEY. `--seed-from-catalog` loads public/data/catalog.json
-plus any local transcript JSON files into a fresh project.
+plus any local transcript JSON files. Incremental upserts keep AI enrichment
+and transcript flags that already exist in Supabase when the local catalog
+row is not enriched.
 """
 
 from __future__ import annotations
@@ -32,6 +34,38 @@ TRANSCRIPT_DIRS = (
     ROOT / "public" / "data" / "transcripts",
 )
 DEFAULT_BATCH = 150
+DEFAULT_PAGE_SIZE = 1000
+EXISTING_VIDEO_SELECT = ",".join(
+    (
+        "id",
+        "ai_enriched",
+        "has_transcript",
+        "summary",
+        "subtopics",
+        "scripture_refs",
+        "key_takeaways",
+        "topics",
+        "topic_labels",
+        "primary_topic",
+        "format",
+        "format_label",
+        "tags",
+        "transcript_language",
+        "transcript_auto_generated",
+    )
+)
+AI_PRESERVE_FIELDS = (
+    "summary",
+    "subtopics",
+    "scripture_refs",
+    "key_takeaways",
+    "ai_enriched",
+    "topics",
+    "topic_labels",
+    "primary_topic",
+    "format",
+    "format_label",
+)
 
 
 def utc_now() -> str:
@@ -154,6 +188,62 @@ def build_video_row(video: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def rebuild_video_tags(row: dict[str, Any]) -> list[str]:
+    labels: list[str] = []
+    if row.get("format_label"):
+        labels.append(str(row["format_label"]))
+    labels.extend(as_text_list(row.get("topic_labels")))
+    if row.get("series_title"):
+        labels.append(str(row["series_title"]))
+    labels.extend(as_text_list(row.get("subtopics")))
+    labels.extend(as_text_list(row.get("scripture_refs")))
+    return sorted({label for label in labels if label})
+
+
+def preserve_remote_enrichment(
+    incoming: dict[str, Any],
+    existing: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Keep remote AI/transcript state when the local catalog row is not enriched.
+
+    Weekly GitHub Actions checkouts start from public/data/catalog.json, which
+    does not store prior AI fichas. A naive upsert would therefore write
+    ai_enriched=false and empty summaries over videos that previous runs
+    already classified in Supabase.
+    """
+    row = dict(incoming)
+    if not existing:
+        return row
+
+    preserved_ai = bool(existing.get("ai_enriched")) and not bool(incoming.get("ai_enriched"))
+    if preserved_ai:
+        for field in AI_PRESERVE_FIELDS:
+            if field not in existing:
+                continue
+            value = existing[field]
+            if field in {"subtopics", "scripture_refs", "key_takeaways", "topics", "topic_labels"}:
+                row[field] = as_text_list(value)
+            else:
+                row[field] = value
+        row["ai_enriched"] = True
+        row["tags"] = rebuild_video_tags(row)
+
+    if bool(existing.get("has_transcript")) and not bool(incoming.get("has_transcript")):
+        row["has_transcript"] = True
+        if existing.get("transcript_language") is not None:
+            row["transcript_language"] = existing.get("transcript_language")
+        if existing.get("transcript_auto_generated") is not None:
+            row["transcript_auto_generated"] = existing.get("transcript_auto_generated")
+    return row
+
+
+def merge_video_rows_with_remote(
+    incoming_rows: list[dict[str, Any]],
+    existing_by_id: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [preserve_remote_enrichment(row, existing_by_id.get(row["id"])) for row in incoming_rows]
+
+
 def build_video_rows(catalog: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for video in catalog.get("videos") or []:
@@ -274,6 +364,62 @@ def upsert_rows(table: str, rows: list[dict[str, Any]], *, conflict: str, batch_
     return written
 
 
+def fetch_paginated_rows(path: str, *, page_size: int = DEFAULT_PAGE_SIZE) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    size = max(1, page_size)
+    separator = "&" if "?" in path else "?"
+    while True:
+        page_path = f"{path}{separator}limit={size}&offset={offset}"
+        payload = supabase_request("GET", page_path)
+        if payload is None:
+            batch: list[Any] = []
+        elif isinstance(payload, list):
+            batch = payload
+        else:
+            raise RuntimeError(f"Supabase devolvió un payload inesperado en {path}")
+        rows.extend(item for item in batch if isinstance(item, dict))
+        if len(batch) < size:
+            break
+        offset += size
+    return rows
+
+
+def fetch_existing_video_state(*, page_size: int = DEFAULT_PAGE_SIZE) -> dict[str, dict[str, Any]]:
+    path = f"videos?select={urllib.parse.quote(EXISTING_VIDEO_SELECT, safe=',')}&order=id.asc"
+    existing: dict[str, dict[str, Any]] = {}
+    for row in fetch_paginated_rows(path, page_size=page_size):
+        video_id = row.get("id")
+        if video_id:
+            existing[str(video_id)] = row
+    return existing
+
+
+def fetch_video_ids_where(column: str, *, page_size: int = DEFAULT_PAGE_SIZE) -> set[str]:
+    if column not in {"ai_enriched", "has_transcript"}:
+        raise ValueError(f"Columna no soportada: {column}")
+    if not supabase_configured():
+        return set()
+    path = f"videos?select=id&{column}=eq.true&order=id.asc"
+    return {str(row["id"]) for row in fetch_paginated_rows(path, page_size=page_size) if row.get("id")}
+
+
+def fetch_remote_ai_enriched_ids() -> set[str]:
+    try:
+        return fetch_video_ids_where("ai_enriched")
+    except Exception as exc:  # noqa: BLE001
+        print(f"No se pudieron leer videos ya enriquecidos en Supabase: {exc}")
+        return set()
+
+
+def fetch_remote_transcript_ids() -> set[str]:
+    try:
+        return fetch_video_ids_where("has_transcript")
+    except Exception as exc:  # noqa: BLE001
+        print(f"No se pudieron leer transcripciones ya guardadas en Supabase: {exc}")
+        return set()
+
+
 def sync_catalog(catalog: dict[str, Any], *, batch_size: int = DEFAULT_BATCH, skip_transcripts: bool = False) -> dict[str, int]:
     formats = build_format_rows(catalog)
     topics = build_topic_rows(catalog)
@@ -281,8 +427,31 @@ def sync_catalog(catalog: dict[str, Any], *, batch_size: int = DEFAULT_BATCH, sk
     videos = build_video_rows(catalog)
     transcripts = [] if skip_transcripts else build_transcript_rows(catalog)
 
+    incoming_by_id = {row["id"]: row for row in videos}
+    existing = fetch_existing_video_state()
+    videos = merge_video_rows_with_remote(videos, existing)
+    preserved_ai = sum(
+        1
+        for video_id, remote in existing.items()
+        if video_id in incoming_by_id
+        and remote.get("ai_enriched")
+        and not incoming_by_id[video_id].get("ai_enriched")
+    )
+    preserved_transcripts = sum(
+        1
+        for video_id, remote in existing.items()
+        if video_id in incoming_by_id
+        and remote.get("has_transcript")
+        and not incoming_by_id[video_id].get("has_transcript")
+    )
+
     # Videos reference series; insert series first, then attach series_id.
     print(f"Sincronizando {len(videos)} videos hacia Supabase…")
+    if existing:
+        print(
+            f"  Conservando fichas remotas: {preserved_ai} con IA, "
+            f"{preserved_transcripts} con transcripción."
+        )
     upsert_rows("formats", formats, conflict="id", batch_size=batch_size)
     upsert_rows("topics", topics, conflict="id", batch_size=batch_size)
     upsert_rows("series", series, conflict="id", batch_size=batch_size)

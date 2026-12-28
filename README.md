@@ -173,6 +173,8 @@ python3 scripts/sync_supabase.py --seed-from-catalog
 
 `scripts/ingest_youtube_api.py` usa `YOUTUBE_API_KEY` y la lista de subidas `UU8BDeEogqEhK29bVPQeWzKA`. Si no hay clave, termina sin error y deja el catálogo como está. `scripts/transcripts.py` acepta `SUPADATA_API_KEY` y `TRANSCRIPT_PROXY_URL`; en un Mac sigue intentando YouTube directo.
 
+`scripts/sync_supabase.py` actualiza metadatos (títulos, vistas, duración) y, si el catálogo local trae una ficha IA o transcripción nueva, también escribe esos campos. Si el JSON local no está enriquecido, conserva `ai_enriched`, el resumen, los temas IA y `has_transcript` que ya existan en Supabase. En corridas incrementales, `classify_llm.py` y `transcripts.py` omiten videos que Supabase ya marcó como enriquecidos o transcritos, salvo `--force`.
+
 El workflow `.github/workflows/weekly-ingest.yml` corre los lunes a las 11:00 UTC. La checklist de lanzamiento está en [DEPLOY.md](DEPLOY.md).
 
 ## Pruebas

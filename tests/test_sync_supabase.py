@@ -16,7 +16,13 @@ from sync_supabase import (  # noqa: E402
     build_video_row,
     build_video_rows,
     chunked,
+    fetch_existing_video_state,
+    fetch_paginated_rows,
+    fetch_video_ids_where,
+    merge_video_rows_with_remote,
+    preserve_remote_enrichment,
     supabase_configured,
+    sync_catalog,
 )
 
 
@@ -131,3 +137,280 @@ def test_seed_payload_from_repo_catalog() -> None:
     videos = build_video_rows(catalog)
     assert len(videos) == catalog["stats"]["videos"]
     assert videos[0]["embed_url"].startswith("https://www.youtube.com/embed/")
+    assert all(row["ai_enriched"] is False for row in videos)
+    assert all(row["has_transcript"] is False for row in videos)
+
+
+UNENRICHED_ROW = {
+    "id": "kOSs6hjH-4g",
+    "title": "Homilía de San Esteban (actualizada)",
+    "duration": 1930,
+    "duration_bucket": "medios",
+    "view_count": 1800,
+    "published_at": "2026-12-26",
+    "thumbnail": "https://i.ytimg.com/vi/kOSs6hjH-4g/hqdefault.jpg",
+    "url": "https://www.youtube.com/watch?v=kOSs6hjH-4g",
+    "embed_url": "https://www.youtube.com/embed/kOSs6hjH-4g",
+    "format": "homilias",
+    "format_label": "Homilías y Misas",
+    "topics": ["santos"],
+    "topic_labels": ["Santos y Liturgia"],
+    "primary_topic": "santos",
+    "tags": ["Homilías y Misas", "Santos y Liturgia"],
+    "series_id": None,
+    "series_title": None,
+    "episode": None,
+    "episode_total": None,
+    "is_short": False,
+    "sources": ["videos"],
+    "channel_order": 0,
+    "summary": None,
+    "subtopics": [],
+    "scripture_refs": [],
+    "key_takeaways": [],
+    "ai_enriched": False,
+    "has_transcript": False,
+    "transcript_language": None,
+    "transcript_auto_generated": None,
+}
+
+REMOTE_ENRICHED = {
+    "id": "kOSs6hjH-4g",
+    "ai_enriched": True,
+    "has_transcript": True,
+    "summary": "Una homilía sobre el testimonio.",
+    "subtopics": ["Martirio"],
+    "scripture_refs": ["Hechos 7"],
+    "key_takeaways": ["La fe se vive."],
+    "topics": ["santos", "iglesia"],
+    "topic_labels": ["Santos y Liturgia", "Iglesia e Historia"],
+    "primary_topic": "santos",
+    "format": "homilias",
+    "format_label": "Homilías y Misas",
+    "tags": ["Homilías y Misas", "Santos y Liturgia", "Martirio", "Hechos 7"],
+    "transcript_language": "es",
+    "transcript_auto_generated": True,
+}
+
+
+def test_preserve_remote_ai_and_transcript_when_local_catalog_is_bare() -> None:
+    merged = preserve_remote_enrichment(UNENRICHED_ROW, REMOTE_ENRICHED)
+    assert merged["title"] == "Homilía de San Esteban (actualizada)"
+    assert merged["view_count"] == 1800
+    assert merged["ai_enriched"] is True
+    assert merged["summary"] == "Una homilía sobre el testimonio."
+    assert merged["subtopics"] == ["Martirio"]
+    assert merged["scripture_refs"] == ["Hechos 7"]
+    assert merged["key_takeaways"] == ["La fe se vive."]
+    assert merged["topics"] == ["santos", "iglesia"]
+    assert merged["topic_labels"] == ["Santos y Liturgia", "Iglesia e Historia"]
+    assert merged["primary_topic"] == "santos"
+    assert merged["has_transcript"] is True
+    assert merged["transcript_language"] == "es"
+    assert merged["transcript_auto_generated"] is True
+    assert "Martirio" in merged["tags"]
+    assert "Hechos 7" in merged["tags"]
+
+
+def test_preserve_transcript_without_inventing_ai_fields() -> None:
+    remote = {
+        "id": "kOSs6hjH-4g",
+        "ai_enriched": False,
+        "has_transcript": True,
+        "summary": None,
+        "subtopics": [],
+        "scripture_refs": [],
+        "key_takeaways": [],
+        "topics": ["santos"],
+        "topic_labels": ["Santos y Liturgia"],
+        "primary_topic": "santos",
+        "transcript_language": "es-419",
+        "transcript_auto_generated": False,
+    }
+    merged = preserve_remote_enrichment(UNENRICHED_ROW, remote)
+    assert merged["ai_enriched"] is False
+    assert merged["summary"] is None
+    assert merged["topics"] == ["santos"]
+    assert merged["has_transcript"] is True
+    assert merged["transcript_language"] == "es-419"
+    assert merged["transcript_auto_generated"] is False
+
+
+def test_new_local_enrichment_updates_remote_ai_fields() -> None:
+    incoming = build_video_row(SAMPLE_VIDEO)
+    assert incoming is not None
+    incoming["view_count"] = 1999
+    stale_remote = {
+        **REMOTE_ENRICHED,
+        "summary": "Resumen anterior.",
+        "topics": ["teologia"],
+        "topic_labels": ["Teología y Doctrina"],
+        "primary_topic": "teologia",
+        "has_transcript": False,
+        "transcript_language": None,
+        "transcript_auto_generated": None,
+    }
+    merged = preserve_remote_enrichment(incoming, stale_remote)
+    assert merged["ai_enriched"] is True
+    assert merged["summary"] == "Una homilía sobre el testimonio."
+    assert merged["topics"] == ["santos"]
+    assert merged["scripture_refs"] == ["Hechos 7"]
+    assert merged["has_transcript"] is True
+    assert merged["view_count"] == 1999
+
+
+def test_new_local_transcript_sets_flag_even_if_remote_was_empty() -> None:
+    incoming = dict(UNENRICHED_ROW)
+    incoming["has_transcript"] = True
+    incoming["transcript_language"] = "es"
+    incoming["transcript_auto_generated"] = False
+    remote = {**REMOTE_ENRICHED, "has_transcript": False, "transcript_language": None}
+    merged = preserve_remote_enrichment(incoming, remote)
+    assert merged["has_transcript"] is True
+    assert merged["transcript_language"] == "es"
+    assert merged["ai_enriched"] is True
+    assert merged["summary"] == "Una homilía sobre el testimonio."
+
+
+def test_new_video_without_remote_row_keeps_incoming_payload() -> None:
+    incoming = dict(UNENRICHED_ROW)
+    incoming["id"] = "nuevo-video"
+    merged = merge_video_rows_with_remote([incoming], {"kOSs6hjH-4g": REMOTE_ENRICHED})
+    assert merged[0]["id"] == "nuevo-video"
+    assert merged[0]["ai_enriched"] is False
+    assert merged[0]["has_transcript"] is False
+    assert merged[0]["view_count"] == 1800
+
+
+def test_fetch_paginated_rows_walks_until_short_page(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    pages = {
+        0: [{"id": "a"}, {"id": "b"}],
+        2: [{"id": "c"}],
+    }
+
+    def fake_request(method: str, path: str, **_kwargs):  # type: ignore[no-untyped-def]
+        assert method == "GET"
+        if "offset=0" in path:
+            return pages[0]
+        if "offset=2" in path:
+            return pages[2]
+        raise AssertionError(path)
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    rows = fetch_paginated_rows("videos?select=id&order=id.asc", page_size=2)
+    assert [row["id"] for row in rows] == ["a", "b", "c"]
+
+
+def test_fetch_existing_video_state_indexes_by_id(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(
+        "sync_supabase.fetch_paginated_rows",
+        lambda path, page_size=1000: [REMOTE_ENRICHED, {"summary": "sin id"}],
+    )
+    existing = fetch_existing_video_state()
+    assert list(existing) == ["kOSs6hjH-4g"]
+    assert existing["kOSs6hjH-4g"]["ai_enriched"] is True
+
+
+def test_fetch_video_ids_where_requires_configured_supabase(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("VITE_SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    assert fetch_video_ids_where("ai_enriched") == set()
+
+
+def test_sync_catalog_upserts_preserved_enrichment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    posted: dict[str, list] = {}
+
+    def fake_request(method: str, path: str, payload=None, prefer=None):  # type: ignore[no-untyped-def]
+        if method == "GET":
+            assert path.startswith("videos?select=")
+            return [REMOTE_ENRICHED]
+        table = path.split("?", 1)[0]
+        posted.setdefault(table, []).extend(payload or [])
+        return None
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    catalog = {
+        "generatedAt": "2026-12-28T00:00:00Z",
+        "stats": {"channelVideosApprox": 18500, "videos": 1},
+        "formats": [{"id": "homilias", "label": "Homilías y Misas", "blurb": "Predicación."}],
+        "topics": [{"id": "santos", "label": "Santos y Liturgia", "blurb": "Santos."}],
+        "series": [],
+        "videos": [
+            {
+                **{key: SAMPLE_VIDEO[key] for key in SAMPLE_VIDEO if key not in {"summary", "subtopics", "scriptureRefs", "keyTakeaways", "aiEnriched", "hasTranscript"}},
+                "title": "Homilía de San Esteban (vista nueva)",
+                "viewCount": 2222,
+            }
+        ],
+    }
+    result = sync_catalog(catalog, batch_size=50, skip_transcripts=True)
+    assert result["videos"] == 1
+    video = posted["videos"][0]
+    assert video["title"] == "Homilía de San Esteban (vista nueva)"
+    assert video["view_count"] == 2222
+    assert video["ai_enriched"] is True
+    assert video["summary"] == "Una homilía sobre el testimonio."
+    assert video["topics"] == ["santos", "iglesia"]
+    assert video["has_transcript"] is True
+    assert video["scripture_refs"] == ["Hechos 7"]
+
+
+def test_sync_catalog_writes_new_local_enrichment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    posted: dict[str, list] = {}
+
+    def fake_request(method: str, path: str, payload=None, prefer=None):  # type: ignore[no-untyped-def]
+        if method == "GET":
+            return [
+                {
+                    **REMOTE_ENRICHED,
+                    "ai_enriched": False,
+                    "has_transcript": False,
+                    "summary": None,
+                    "subtopics": [],
+                    "scripture_refs": [],
+                    "key_takeaways": [],
+                    "topics": ["santos"],
+                    "topic_labels": ["Santos y Liturgia"],
+                }
+            ]
+        table = path.split("?", 1)[0]
+        posted.setdefault(table, []).extend(payload or [])
+        return None
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    catalog = {
+        "generatedAt": "2026-12-28T00:00:00Z",
+        "stats": {"channelVideosApprox": 18500},
+        "formats": [{"id": "homilias", "label": "Homilías y Misas", "blurb": ""}],
+        "topics": [{"id": "santos", "label": "Santos y Liturgia", "blurb": ""}],
+        "series": [],
+        "videos": [SAMPLE_VIDEO],
+    }
+    sync_catalog(catalog, skip_transcripts=True)
+    video = posted["videos"][0]
+    assert video["ai_enriched"] is True
+    assert video["summary"] == SAMPLE_VIDEO["summary"]
+    assert video["has_transcript"] is True
+    assert video["key_takeaways"] == ["La fe se vive."]
+
+
+def test_sync_catalog_aborts_when_remote_state_cannot_be_read(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    def fake_request(method: str, path: str, payload=None, prefer=None):  # type: ignore[no-untyped-def]
+        if method == "GET":
+            raise RuntimeError("Supabase HTTP 500 en videos")
+        raise AssertionError("no debe upsertar si no pudo leer el estado remoto")
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    catalog = {
+        "formats": [],
+        "topics": [],
+        "series": [],
+        "videos": [SAMPLE_VIDEO],
+    }
+    try:
+        sync_catalog(catalog, skip_transcripts=True)
+    except RuntimeError as exc:
+        assert "500" in str(exc)
+    else:
+        raise AssertionError("sync_catalog debió fallar cerrado")

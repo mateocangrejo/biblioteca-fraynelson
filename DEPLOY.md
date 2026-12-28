@@ -30,7 +30,7 @@ export SUPABASE_SERVICE_ROLE_KEY=eyJ...
 python3 scripts/sync_supabase.py --seed-from-catalog
 ```
 
-Eso sube `public/data/catalog.json` y cualquier `data/transcripts/<id>.json` o `public/data/transcripts/<id>.json`.
+Eso sube `public/data/catalog.json` y cualquier `data/transcripts/<id>.json` o `public/data/transcripts/<id>.json`. Si el proyecto ya tiene fichas IA o transcripciones, el upsert conserva esos campos cuando el catálogo local no viene enriquecido.
 
 `--dry-run` muestra cuántas filas se enviarían sin llamar a Supabase.
 
@@ -66,7 +66,7 @@ Orden de una corrida normal:
 1. Ingesta incremental de videos nuevos
 2. Transcripciones en español (Supadata, proxy o YouTube directo)
 3. Clasificación LLM si hay `LLM_API_KEY`
-4. Fusión al catálogo y upsert a Supabase
+4. Fusión al catálogo y upsert a Supabase, conservando fichas IA y transcripciones que ya estén en la base
 
 ## 5. Publicar el frontend
 
