@@ -301,7 +301,7 @@ BEGIN
   END IF;
 
   WITH filtered AS (
-    SELECT v.*
+    SELECT v.id
     FROM public.videos v
     WHERE (p_topic IS NULL OR p_topic = '' OR p_topic = ANY (v.topics))
       AND (p_format IS NULL OR p_format = '' OR v.format = p_format)
@@ -323,8 +323,19 @@ BEGIN
   )
   SELECT count(*) INTO total FROM filtered;
 
+  -- Keep the page as ids, then call video_to_json on public.videos rows.
+  -- A CTE/subquery `SELECT v.*` yields an anonymous record; passing that
+  -- record into video_to_json(public.videos) fails with
+  -- "cannot cast type record to videos".
   WITH filtered AS (
-    SELECT v.*
+    SELECT
+      v.id,
+      v.search_vector,
+      v.duration,
+      v.view_count,
+      v.published_at,
+      v.channel_order,
+      v.title
     FROM public.videos v
     WHERE (p_topic IS NULL OR p_topic = '' OR p_topic = ANY (v.topics))
       AND (p_format IS NULL OR p_format = '' OR v.format = p_format)
@@ -343,12 +354,10 @@ BEGIN
         OR public.fn_unaccent(coalesce(v.summary, '')) ILIKE '%' || folded || '%'
         OR public.fn_unaccent(array_to_string(v.scripture_refs, ' ')) ILIKE '%' || folded || '%'
       )
-  )
-  SELECT coalesce(jsonb_agg(public.video_to_json(page.v) ORDER BY page.ord), '[]'::jsonb)
-  INTO payload
-  FROM (
+  ),
+  page AS (
     SELECT
-      f AS v,
+      f.id,
       row_number() OVER (
         ORDER BY
           CASE
@@ -363,9 +372,24 @@ BEGIN
           f.title
       ) AS ord
     FROM filtered f
+    ORDER BY
+      CASE
+        WHEN cleaned <> '' AND coalesce(p_sort, 'newest') = 'newest' AND ts_query IS NOT NULL
+          THEN ts_rank(f.search_vector, ts_query)
+        ELSE 0
+      END DESC,
+      CASE WHEN coalesce(p_sort, 'newest') = 'longest' THEN f.duration END DESC NULLS LAST,
+      CASE WHEN coalesce(p_sort, 'newest') = 'views' THEN f.view_count END DESC NULLS LAST,
+      CASE WHEN coalesce(p_sort, 'newest') NOT IN ('longest', 'views') THEN f.published_at END DESC NULLS LAST,
+      f.channel_order ASC NULLS LAST,
+      f.title
     OFFSET page_offset
     LIMIT page_limit
-  ) AS page;
+  )
+  SELECT coalesce(jsonb_agg(public.video_to_json(v) ORDER BY page.ord), '[]'::jsonb)
+  INTO payload
+  FROM page
+  JOIN public.videos v ON v.id = page.id;
 
   RETURN jsonb_build_object(
     'total', total,
@@ -462,55 +486,76 @@ BEGIN
     ), '[]'::jsonb),
     'formatRails', jsonb_build_object(
       'la-gracia', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE format = 'la-gracia'
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE v.format = 'la-gracia'
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb),
       'te-responde', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE format = 'te-responde'
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE v.format = 'te-responde'
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb),
       'exegesis-simple', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE format = 'exegesis-simple'
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE v.format = 'exegesis-simple'
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb)
     ),
     'topicRails', jsonb_build_object(
       'sanacion', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE 'sanacion' = ANY (topics)
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE 'sanacion' = ANY (v.topics)
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb),
       'biblia', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE 'biblia' = ANY (topics)
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE 'biblia' = ANY (v.topics)
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb),
       'filosofia', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE 'filosofia' = ANY (topics)
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE 'filosofia' = ANY (v.topics)
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb),
       'teologia', coalesce((
-        SELECT jsonb_agg(public.video_to_json(v) ORDER BY v.published_at DESC NULLS LAST)
+        SELECT jsonb_agg(rail.item ORDER BY rail.published_at DESC NULLS LAST)
         FROM (
-          SELECT * FROM public.videos WHERE 'teologia' = ANY (topics)
-          ORDER BY published_at DESC NULLS LAST LIMIT 18
-        ) v
+          SELECT public.video_to_json(v) AS item, v.published_at
+          FROM public.videos v
+          WHERE 'teologia' = ANY (v.topics)
+          ORDER BY v.published_at DESC NULLS LAST
+          LIMIT 18
+        ) rail
       ), '[]'::jsonb)
     )
   );
@@ -572,10 +617,10 @@ BEGIN
   END IF;
 
   RETURN coalesce((
-    SELECT jsonb_agg(public.video_to_json(ranked.v) ORDER BY ranked.score DESC, ranked.views DESC)
+    SELECT jsonb_agg(public.video_to_json(v) ORDER BY ranked.score DESC, ranked.views DESC)
     FROM (
       SELECT
-        v AS v,
+        v.id,
         (
           CASE WHEN current.series_id IS NOT NULL AND v.series_id = current.series_id THEN 8 ELSE 0 END
           + CASE WHEN v.format = current.format THEN 3 ELSE 0 END
@@ -597,6 +642,7 @@ BEGIN
       ORDER BY score DESC, views DESC
       LIMIT greatest(1, least(coalesce(p_limit, 10), 24))
     ) ranked
+    JOIN public.videos v ON v.id = ranked.id
     WHERE ranked.score > 0
   ), '[]'::jsonb);
 END;
@@ -659,6 +705,20 @@ GRANT SELECT ON public.series TO anon, authenticated;
 GRANT SELECT ON public.videos TO anon, authenticated;
 GRANT SELECT ON public.video_transcripts TO anon, authenticated;
 GRANT SELECT ON public.catalog_meta TO anon, authenticated;
+
+-- service_role writes the catalog from GitHub Actions / scripts/sync_supabase.py.
+-- Without these grants, PostgREST returns HTTP 403 permission denied for table formats.
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON TABLE
+  public.formats,
+  public.topics,
+  public.series,
+  public.videos,
+  public.video_transcripts,
+  public.catalog_meta
+TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
 GRANT EXECUTE ON FUNCTION public.fn_unaccent(text) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.video_to_json(public.videos) TO anon, authenticated, service_role;

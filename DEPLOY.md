@@ -11,7 +11,7 @@ Si no defines `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`, la app sigue leyen
 ## 1. Crear el proyecto en Supabase
 
 1. Entra en [https://supabase.com](https://supabase.com) y crea un proyecto gratuito.
-2. Abre **SQL Editor**, pega el contenido de `supabase/migrations/001_initial.sql` y ejecútalo.
+2. Abre **SQL Editor**, pega el contenido de `supabase/migrations/001_initial.sql` y ejecútalo. Si el proyecto ya tenía una versión anterior de ese archivo, ejecuta también `supabase/migrations/002_service_role_and_rpc_casts.sql`.
 3. En **Project Settings → API** copia:
    - `Project URL` → `SUPABASE_URL` / `VITE_SUPABASE_URL`
    - `anon public` → `VITE_SUPABASE_ANON_KEY`
@@ -72,7 +72,7 @@ Orden de una corrida normal:
 
 ### Vercel
 
-1. Importa `mateocangrejo/biblioteca-fraynelson`.
+1. Importa `mateocangrejo/biblioteca-fraynelson`. Si Vercel activa la detección Multi-Service y marca `scripts/`, elige **Import single project → `app` (Vite)**.
 2. Framework: Vite. Build: `npm run build`. Output: `dist`.
 3. Variables:
    - `VITE_SUPABASE_URL`
