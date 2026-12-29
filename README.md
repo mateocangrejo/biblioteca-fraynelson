@@ -144,7 +144,9 @@ python3 scripts/classify_llm.py --limit 30 --concurrency 3
 python3 scripts/classify.py --from-catalog
 ```
 
-Cada video queda cacheado en `data/llm_cache/<video_id>.json`. `--force` reclasifica; `--limit` y `--concurrency` controlan el lote. Si no hay clave ni cache, `classify.py` conserva la clasificación determinista para los 992 videos.
+En el plan gratuito de Gemini conviene ir más despacio: `--concurrency 1 --delay 12`. El script reintenta HTTP 429/503 con backoff y `Retry-After`; si la cuota diaria se agota, detiene el resto del lote. Cuando existen `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`, omite videos con `ai_enriched = true` salvo `--force` o `--no-skip-remote-enriched`. Los fallos parciales no abortan la reconstrucción del catálogo.
+
+Cada video queda cacheado en `data/llm_cache/<video_id>.json`. `--force` reclasifica; `--limit`, `--concurrency` y `--delay` controlan el lote. Si no hay clave ni cache, `classify.py` conserva la clasificación determinista para los 992 videos.
 
 Por cada video el modelo devuelve `summary`, `topics`, `subtopics`, `scriptureRefs` y `keyTakeaways`. El catálogo publicado solo guarda esos campos ligeros; los segmentos con tiempo viven en `public/data/transcripts/`.
 
@@ -167,7 +169,7 @@ Cuando existan las variables de Supabase, el frontend pide rieles, facetas, bús
 ```bash
 python3 scripts/ingest_youtube_api.py --incremental --max-results 50
 python3 scripts/transcripts.py --prioritize --limit 25
-python3 scripts/classify_llm.py --limit 25 --rebuild-catalog
+python3 scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --rebuild-catalog
 python3 scripts/sync_supabase.py --seed-from-catalog
 ```
 

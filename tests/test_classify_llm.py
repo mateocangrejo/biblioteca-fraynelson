@@ -160,6 +160,8 @@ def test_select_videos_skips_remote_ai_enriched(monkeypatch) -> None:
     assert [video["id"] for video in selected] == ["fresh"]
     forced = select_videos(catalog, ids=None, limit=None, force=True, skip_ids={"already-ai"})
     assert {video["id"] for video in forced} == {"already-ai", "fresh"}
+    skipped_locally = select_videos(catalog, ids=None, limit=None, force=False, skip_ids=set())
+    assert {video["id"] for video in skipped_locally} == {"already-ai", "fresh"}
 
 
 def test_local_ollama_does_not_need_real_key(monkeypatch) -> None:
