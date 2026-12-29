@@ -10,6 +10,7 @@ export function ExploreView({
   page,
   pageSize,
   paginated,
+  semantic,
   loading,
   library,
   onFilters,
@@ -23,6 +24,7 @@ export function ExploreView({
   page: number;
   pageSize: number;
   paginated: boolean;
+  semantic: boolean;
   loading: boolean;
   library: LibraryState;
   onFilters: (filters: Filters) => void;
@@ -39,6 +41,7 @@ export function ExploreView({
           <h1>Explorar</h1>
           <p>
             {loading ? "Buscando en el catálogo…" : `${total} videos coinciden con tu búsqueda.`}
+            {semantic && !loading ? <span className="semantic-pill">Búsqueda semántica</span> : null}
           </p>
         </div>
       </div>

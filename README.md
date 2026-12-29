@@ -13,7 +13,7 @@ La app funciona sin backend: si no hay `VITE_SUPABASE_URL` ni `VITE_SUPABASE_ANO
 - Interfaz de streaming en español, usable en escritorio y móvil, con modo oscuro por defecto y modo claro opcional.
 - Navegación tipo app: Inicio, Explorar, Series y Cursos, Temas y Mi Biblioteca.
 - Inicio con destacado, rieles horizontales y acceso rápido a formatos y temas.
-- Búsqueda instantánea sobre títulos, series, temas, etiquetas, resúmenes, subtemas, citas bíblicas e ideas clave.
+- Búsqueda instantánea sobre títulos, series, temas, etiquetas, resúmenes, subtemas, citas bíblicas e ideas clave. En modo Supabase, una consulta en lenguaje natural usa búsqueda híbrida (pgvector + full-text en español) vía `/api/semantic-search`, con respaldo léxico si la función no está disponible.
 - Filtros por tema, formato, serie, duración y, cuando existan, ficha IA o transcripción.
 - Orden por más recientes, más largos o más vistos.
 - Ficha de serie con portada, duración total y episodios en orden.
@@ -171,6 +171,7 @@ python3 scripts/ingest_youtube_api.py --incremental --max-results 50
 python3 scripts/transcripts.py --prioritize --limit 25
 python3 scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --rebuild-catalog --require-transcript
 python3 scripts/sync_supabase.py --seed-from-catalog
+python3 scripts/embed_videos.py --limit 40
 ```
 
 `scripts/ingest_youtube_api.py` usa `YOUTUBE_API_KEY` y la lista de subidas `UU8BDeEogqEhK29bVPQeWzKA`. Si no hay clave, termina sin error y deja el catálogo como está. `scripts/transcripts.py` acepta `SUPADATA_API_KEY` y `TRANSCRIPT_PROXY_URL`; en un Mac sigue intentando YouTube directo.
@@ -201,7 +202,10 @@ scripts/classify_llm.py           Clasificador LLM agnóstico de proveedor
 scripts/classify.py               Formatos, temas, series y fusión de cache IA
 scripts/sync.py                   Punto de entrada para una sincronización
 scripts/sync_supabase.py          Upsert del catálogo hacia Supabase
+scripts/embed_videos.py           Embeddings Gemini 768-d para búsqueda híbrida
 supabase/migrations/001_initial.sql  Esquema, búsqueda en español y RLS
+supabase/migrations/003_semantic_search.sql  pgvector + RPC hybrid_search_videos
+api/semantic-search.ts            Función Vercel: embebe la consulta y llama al RPC
 src/                              Aplicación React + Vite
 ```
 

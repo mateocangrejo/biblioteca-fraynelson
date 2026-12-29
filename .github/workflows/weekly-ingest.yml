@@ -20,6 +20,15 @@ on:
         type: boolean
         required: false
         default: false
+      embed_limit:
+        description: "Tope de videos a embeber (0 = todos los pendientes, ~992 en el primer backfill)"
+        required: false
+        default: "40"
+      skip_embeddings:
+        description: "Omitir embeddings aunque exista LLM_API_KEY"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   ingest:
@@ -43,11 +52,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
           TRANSCRIPT_PROXY_URL: ${{ secrets.TRANSCRIPT_PROXY_URL }}
         run: |
           missing=0
-          for name in YOUTUBE_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY LLM_API_KEY SUPADATA_API_KEY TRANSCRIPT_PROXY_URL; do
+          for name in YOUTUBE_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY LLM_API_KEY GEMINI_API_KEY SUPADATA_API_KEY TRANSCRIPT_PROXY_URL; do
             if [ -z "${!name}" ]; then
               echo "::notice::$name no está configurada todavía."
               missing=1
@@ -65,6 +75,21 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python scripts/sync_supabase.py --seed-from-catalog
+
+      - name: Embed videos after catalog seed
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.seed_from_catalog && inputs.skip_embeddings != true }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ] && [ -z "$LLM_API_KEY" ]; then
+            echo "No hay GEMINI_API_KEY ni LLM_API_KEY. Se omiten los embeddings."
+            exit 0
+          fi
+          python scripts/embed_videos.py --limit "${{ github.event.inputs.embed_limit || '40' }}"
 
       - name: Incremental YouTube ingest
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.seed_from_catalog != true }}
@@ -108,6 +133,25 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python scripts/sync_supabase.py
+
+      - name: Embed videos for hybrid semantic search
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.seed_from_catalog != true) && (github.event_name != 'workflow_dispatch' || inputs.skip_embeddings != true) }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Supabase no está configurado. Se omiten los embeddings."
+            exit 0
+          fi
+          if [ -z "$GEMINI_API_KEY" ] && [ -z "$LLM_API_KEY" ]; then
+            echo "No hay GEMINI_API_KEY ni LLM_API_KEY. Se omiten los embeddings."
+            exit 0
+          fi
+          python scripts/embed_videos.py --limit "${{ github.event.inputs.embed_limit || '40' }}"
 
       - name: Report LLM classification outcome
         if: ${{ always() && steps.llm.outcome == 'failure' }}

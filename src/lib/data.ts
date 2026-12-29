@@ -19,6 +19,7 @@ export interface SearchPage {
   videos: Video[];
   total: number;
   paginated: boolean;
+  semantic?: boolean;
 }
 
 export interface HomeSnapshot {
@@ -86,16 +87,11 @@ export function currentCatalog(): Catalog | null {
   return overviewCatalog ?? staticCatalog;
 }
 
-export async function searchVideos(
-  catalog: Catalog,
+async function searchVideosLexical(
   filters: Filters,
-  page = 0,
-  pageSize = EXPLORE_PAGE_SIZE,
+  page: number,
+  pageSize: number,
 ): Promise<SearchPage> {
-  if (!isSupabaseConfigured()) {
-    const videos = filterVideos(catalog.videos, filters);
-    return { videos, total: videos.length, paginated: false };
-  }
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.rpc("search_videos", {
     p_query: filters.query.trim(),
@@ -111,7 +107,63 @@ export async function searchVideos(
   if (error) throw new Error(error.message || "No se pudo buscar en el catálogo.");
   const payload = (data ?? {}) as { videos?: Video[]; total?: number };
   const videos = remember(asVideos(payload.videos));
-  return { videos, total: payload.total ?? videos.length, paginated: true };
+  return { videos, total: payload.total ?? videos.length, paginated: true, semantic: false };
+}
+
+async function searchVideosSemantic(
+  filters: Filters,
+  page: number,
+  pageSize: number,
+): Promise<SearchPage | null> {
+  const query = filters.query.trim();
+  if (!query) return null;
+  try {
+    const response = await fetch("/api/semantic-search", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        query,
+        topic: filters.topic || null,
+        format: filters.format || null,
+        series: filters.series || null,
+        duration: filters.duration || null,
+        enriched: filters.enriched || null,
+        sort: filters.sort,
+        limit: pageSize,
+        offset: page * pageSize,
+      }),
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok || !contentType.includes("application/json")) return null;
+    const payload = (await response.json()) as { videos?: Video[]; total?: number; semantic?: boolean };
+    if (!Array.isArray(payload.videos)) return null;
+    const videos = remember(asVideos(payload.videos));
+    return {
+      videos,
+      total: payload.total ?? videos.length,
+      paginated: true,
+      semantic: payload.semantic !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function searchVideos(
+  catalog: Catalog,
+  filters: Filters,
+  page = 0,
+  pageSize = EXPLORE_PAGE_SIZE,
+): Promise<SearchPage> {
+  if (!isSupabaseConfigured()) {
+    const videos = filterVideos(catalog.videos, filters);
+    return { videos, total: videos.length, paginated: false, semantic: false };
+  }
+  if (filters.query.trim()) {
+    const semantic = await searchVideosSemantic(filters, page, pageSize);
+    if (semantic) return semantic;
+  }
+  return searchVideosLexical(filters, page, pageSize);
 }
 
 export async function loadVideo(videoId: string, catalog?: Catalog | null): Promise<Video | null> {
