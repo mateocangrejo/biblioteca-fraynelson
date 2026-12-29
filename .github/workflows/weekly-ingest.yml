@@ -77,20 +77,26 @@ jobs:
         env:
           SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
           TRANSCRIPT_PROXY_URL: ${{ secrets.TRANSCRIPT_PROXY_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python scripts/transcripts.py --prioritize --limit 25 --delay 1.2
 
       - name: LLM classification
+        id: llm
+        continue-on-error: true
         if: ${{ (github.event_name != 'workflow_dispatch' || inputs.seed_from_catalog != true) && (github.event_name != 'workflow_dispatch' || inputs.skip_llm != true) }}
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ -z "$LLM_API_KEY" ]; then
             echo "LLM_API_KEY no está configurada. Se conserva la clasificación determinista."
             exit 0
           fi
-          python scripts/classify_llm.py --limit 25 --concurrency 3 --rebuild-catalog
+          python scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --retries 4 --skip-remote-enriched --rebuild-catalog
 
       - name: Merge transcripts and LLM cache into catalog
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.seed_from_catalog != true }}
@@ -102,3 +108,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python scripts/sync_supabase.py
+
+      - name: Report LLM classification outcome
+        if: ${{ always() && steps.llm.outcome == 'failure' }}
+        run: |
+          echo "::error::La clasificación LLM falló por un error de configuración (clave o modelo). El catálogo igual se fusionó y se intentó sincronizar con Supabase."
+          exit 1
