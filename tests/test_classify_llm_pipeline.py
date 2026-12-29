@@ -203,7 +203,11 @@ def test_load_remote_skip_ids_without_supabase(monkeypatch) -> None:  # type: ig
 def test_load_remote_skip_ids_reads_supabase(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role")
-    monkeypatch.setattr("sync_supabase.fetch_remote_ai_enriched_ids", lambda: {"I0-aN7ZB27s", "sEFBvSg1Hh8"})
+    monkeypatch.setattr(
+        "sync_supabase.fetch_remote_ai_enriched_state",
+        lambda: {"I0-aN7ZB27s": True, "sEFBvSg1Hh8": True, "mUepSYZg1R8": False},
+    )
+    monkeypatch.setattr("classify_llm.has_usable_transcript", lambda video_id: video_id == "mUepSYZg1R8")
     assert load_remote_skip_ids(enabled=True) == {"I0-aN7ZB27s", "sEFBvSg1Hh8"}
 
 

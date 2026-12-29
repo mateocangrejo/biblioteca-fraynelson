@@ -18,6 +18,7 @@ from sync_supabase import (  # noqa: E402
     chunked,
     fetch_existing_video_state,
     fetch_paginated_rows,
+    fetch_remote_ai_enriched_state,
     fetch_video_ids_where,
     merge_video_rows_with_remote,
     preserve_remote_enrichment,
@@ -236,6 +237,38 @@ def test_preserve_transcript_without_inventing_ai_fields() -> None:
     assert merged["transcript_auto_generated"] is False
 
 
+def test_title_only_remote_enrichment_is_overwritten_when_transcript_arrives() -> None:
+    incoming = build_video_row(
+        {
+            **SAMPLE_VIDEO,
+            "summary": "Resumen nuevo basado en la transcripción real.",
+            "subtopics": ["Gracia"],
+            "scriptureRefs": ["Juan 1, 14"],
+            "keyTakeaways": ["Cristo se da a conocer."],
+            "aiEnriched": True,
+            "hasTranscript": True,
+        }
+    )
+    assert incoming is not None
+    title_only_remote = {
+        **REMOTE_ENRICHED,
+        "summary": "Resumen armado solo con el título.",
+        "subtopics": ["Título"],
+        "scripture_refs": [],
+        "key_takeaways": ["Idea previa."],
+        "has_transcript": False,
+        "transcript_language": None,
+        "transcript_auto_generated": None,
+    }
+    merged = preserve_remote_enrichment(incoming, title_only_remote)
+    assert merged["ai_enriched"] is True
+    assert merged["has_transcript"] is True
+    assert merged["summary"] == "Resumen nuevo basado en la transcripción real."
+    assert merged["subtopics"] == ["Gracia"]
+    assert merged["scripture_refs"] == ["Juan 1, 14"]
+    assert merged["key_takeaways"] == ["Cristo se da a conocer."]
+
+
 def test_new_local_enrichment_updates_remote_ai_fields() -> None:
     incoming = build_video_row(SAMPLE_VIDEO)
     assert incoming is not None
@@ -316,6 +349,25 @@ def test_fetch_video_ids_where_requires_configured_supabase(monkeypatch) -> None
     monkeypatch.delenv("VITE_SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
     assert fetch_video_ids_where("ai_enriched") == set()
+    assert fetch_remote_ai_enriched_state() == {}
+
+
+def test_fetch_remote_ai_enriched_state_reads_transcript_flag(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role")
+
+    def fake_request(method: str, path: str, **_kwargs):  # type: ignore[no-untyped-def]
+        assert method == "GET"
+        assert "ai_enriched=eq.true" in path
+        assert "select=id,has_transcript" in path
+        return [
+            {"id": "mUepSYZg1R8", "has_transcript": False},
+            {"id": "already-full", "has_transcript": True},
+        ]
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    state = fetch_remote_ai_enriched_state()
+    assert state == {"mUepSYZg1R8": False, "already-full": True}
 
 
 def test_sync_catalog_upserts_preserved_enrichment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -393,6 +445,48 @@ def test_sync_catalog_writes_new_local_enrichment(monkeypatch) -> None:  # type:
     assert video["summary"] == SAMPLE_VIDEO["summary"]
     assert video["has_transcript"] is True
     assert video["key_takeaways"] == ["La fe se vive."]
+
+
+def test_sync_catalog_overwrites_title_only_enrichment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    posted: dict[str, list] = {}
+
+    def fake_request(method: str, path: str, payload=None, prefer=None):  # type: ignore[no-untyped-def]
+        if method == "GET":
+            return [
+                {
+                    **REMOTE_ENRICHED,
+                    "id": "kOSs6hjH-4g",
+                    "summary": "Resumen armado solo con el título.",
+                    "has_transcript": False,
+                    "transcript_language": None,
+                    "transcript_auto_generated": None,
+                }
+            ]
+        table = path.split("?", 1)[0]
+        posted.setdefault(table, []).extend(payload or [])
+        return None
+
+    monkeypatch.setattr("sync_supabase.supabase_request", fake_request)
+    catalog = {
+        "generatedAt": "2026-12-29T00:00:00Z",
+        "stats": {"channelVideosApprox": 18500},
+        "formats": [{"id": "homilias", "label": "Homilías y Misas", "blurb": ""}],
+        "topics": [{"id": "santos", "label": "Santos y Liturgia", "blurb": ""}],
+        "series": [],
+        "videos": [
+            {
+                **SAMPLE_VIDEO,
+                "summary": "Resumen nuevo basado en la transcripción real.",
+                "hasTranscript": True,
+                "aiEnriched": True,
+            }
+        ],
+    }
+    sync_catalog(catalog, skip_transcripts=True)
+    video = posted["videos"][0]
+    assert video["ai_enriched"] is True
+    assert video["has_transcript"] is True
+    assert video["summary"] == "Resumen nuevo basado en la transcripción real."
 
 
 def test_sync_catalog_aborts_when_remote_state_cannot_be_read(monkeypatch) -> None:  # type: ignore[no-untyped-def]

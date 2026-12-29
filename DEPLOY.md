@@ -65,8 +65,8 @@ Orden de una corrida normal:
 
 1. Ingesta incremental de videos nuevos
 2. Transcripciones en español (Supadata, proxy o YouTube directo)
-3. Clasificación LLM si hay `LLM_API_KEY` (concurrencia 1, pausa de 12 s, omite videos ya enriquecidos en Supabase)
-4. Fusión al catálogo y upsert a Supabase, aunque la clasificación LLM haya quedado parcial por cuota o 503. Conserva fichas IA y transcripciones que ya estén en la base
+3. Clasificación LLM si hay `LLM_API_KEY` (concurrencia 1, pausa de 12 s, `--require-transcript`, omite fichas ya enriquecidas con transcripción en Supabase)
+4. Fusión al catálogo y upsert a Supabase, aunque la clasificación LLM haya quedado parcial por cuota o 503. Conserva fichas IA y transcripciones que ya estén en la base, y actualiza fichas que antes se clasificaron solo con título y descripción
 5. Si la clave o el modelo LLM son inválidos (HTTP 401/404), el job termina en error **después** de fusionar y sincronizar
 
 ## 5. Publicar el frontend
