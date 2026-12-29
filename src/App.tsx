@@ -76,6 +76,7 @@ export default function App() {
   const [exploreTotal, setExploreTotal] = useState(0);
   const [explorePage, setExplorePage] = useState(0);
   const [explorePaginated, setExplorePaginated] = useState(false);
+  const [exploreSemantic, setExploreSemantic] = useState(false);
   const [exploreLoading, setExploreLoading] = useState(false);
   const [homeReady, setHomeReady] = useState(false);
 
@@ -174,6 +175,7 @@ export default function App() {
           setExploreVideos(page.videos);
           setExploreTotal(page.total);
           setExplorePaginated(page.paginated);
+          setExploreSemantic(Boolean(page.semantic));
         })
         .catch((err: Error) => {
           if (!cancelled) setError(err.message);
@@ -181,7 +183,7 @@ export default function App() {
         .finally(() => {
           if (!cancelled) setExploreLoading(false);
         });
-    }, filters.query ? 180 : 0);
+    }, filters.query ? 280 : 0);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
@@ -308,7 +310,7 @@ export default function App() {
             <input
               value={filters.query}
               onChange={(event) => onSearch(event.target.value)}
-              placeholder="Buscar títulos, series, citas…"
+              placeholder="Pregunta o busca: ansiedad, perdón, Juan 3…"
             />
           </label>
           <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
@@ -364,6 +366,7 @@ export default function App() {
               page={explorePage}
               pageSize={EXPLORE_PAGE_SIZE}
               paginated={explorePaginated}
+              semantic={exploreSemantic}
               loading={exploreLoading}
               library={library}
               onFilters={onFilters}

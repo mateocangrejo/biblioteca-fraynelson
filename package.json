@@ -13,6 +13,7 @@
     "transcripts": "python3 scripts/transcripts.py",
     "classify-llm": "python3 scripts/classify_llm.py",
     "sync-supabase": "python3 scripts/sync_supabase.py",
+    "embed-videos": "python3 scripts/embed_videos.py",
     "test": "python3 -m pytest tests -q && npm run build"
   },
   "dependencies": {
