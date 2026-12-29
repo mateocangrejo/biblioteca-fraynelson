@@ -190,6 +190,33 @@ def transcript_excerpt(video_id: str, limit: int = TRANSCRIPT_EXCERPT_CHARS) -> 
     return f"{head}\n[…]\n{tail}"
 
 
+def has_usable_transcript(video_id: str) -> bool:
+    return bool(transcript_excerpt(video_id).strip())
+
+
+def cache_needs_classification(video_id: str) -> bool:
+    """True when there is no cache, or a title-only cache can be upgraded."""
+    cached = load_llm_cache(video_id)
+    if cached is None:
+        return True
+    if cached.get("usedTranscript"):
+        return False
+    return has_usable_transcript(video_id)
+
+
+def remote_skip_ids(remote_state: dict[str, bool]) -> set[str]:
+    """Skip remote AI rows that already used a transcript, or still lack one.
+
+    Title-only enrichments (`ai_enriched=true`, `has_transcript=false`) stay
+    eligible when a local transcript is now available.
+    """
+    skip: set[str] = set()
+    for video_id, remote_has_transcript in remote_state.items():
+        if remote_has_transcript or not has_usable_transcript(video_id):
+            skip.add(video_id)
+    return skip
+
+
 def build_user_prompt(video: dict[str, Any], excerpt: str) -> str:
     parts = [
         f"ID: {video.get('id')}",
@@ -445,21 +472,24 @@ def select_videos(
     limit: int | None,
     force: bool,
     skip_ids: set[str] | None = None,
+    require_transcript: bool = False,
 ) -> list[dict[str, Any]]:
     videos = list(catalog.get("videos") or [])
     if ids:
         wanted = set(ids)
         videos = [video for video in videos if video.get("id") in wanted]
     if not force:
-        videos = [video for video in videos if load_llm_cache(video["id"]) is None]
+        videos = [video for video in videos if cache_needs_classification(video["id"])]
         remote_done = skip_ids or set()
         if remote_done:
             videos = [video for video in videos if video.get("id") not in remote_done]
+    if require_transcript:
+        videos = [video for video in videos if has_usable_transcript(video["id"])]
     # Prefer newly published unenriched videos, then transcripts, then long-form talks.
     videos.sort(
         key=lambda video: (
             _published_sort_key(video),
-            1 if load_transcript(video["id"]) else 0,
+            1 if has_usable_transcript(video["id"]) else 0,
             0 if video.get("isShort") else 1,
             int(video.get("duration") or 0),
         ),
@@ -531,8 +561,11 @@ def classify_batch(
     force: bool = False,
     delay: float = 0.0,
     retries: int = DEFAULT_RETRIES,
+    require_transcript: bool = False,
 ) -> dict[str, Any]:
-    pending = videos if force else [video for video in videos if load_llm_cache(video["id"]) is None]
+    pending = videos if force else [video for video in videos if cache_needs_classification(video["id"])]
+    if require_transcript:
+        pending = [video for video in pending if has_usable_transcript(video["id"])]
     results = _empty_results(videos, pending)
     if not pending:
         return results
@@ -606,13 +639,24 @@ def classify_batch(
 def load_remote_skip_ids(*, enabled: bool) -> set[str]:
     if not enabled:
         return set()
-    from sync_supabase import fetch_remote_ai_enriched_ids, supabase_configured
+    from sync_supabase import fetch_remote_ai_enriched_state, supabase_configured
 
     if not supabase_configured():
         return set()
-    skip_ids = fetch_remote_ai_enriched_ids()
+    remote_state = fetch_remote_ai_enriched_state()
+    skip_ids = remote_skip_ids(remote_state)
+    upgrade_ids = {
+        video_id
+        for video_id, has_transcript in remote_state.items()
+        if not has_transcript and has_usable_transcript(video_id)
+    }
     if skip_ids:
         print(f"Se omiten {len(skip_ids)} videos ya enriquecidos en Supabase.")
+    if upgrade_ids:
+        print(
+            f"Se reclasificarán {len(upgrade_ids)} videos enriquecidos solo con título/descripción "
+            "porque ya hay transcripción local."
+        )
     return skip_ids
 
 
@@ -655,7 +699,12 @@ def main() -> int:
         "--skip-remote-enriched",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Omite videos con ai_enriched=true en Supabase cuando hay credenciales",
+        help="Omite videos con ai_enriched=true en Supabase cuando hay credenciales, salvo fichas sin transcripción que ya tengan una local",
+    )
+    parser.add_argument(
+        "--require-transcript",
+        action="store_true",
+        help="Clasifica solo videos con transcripción local; omite el respaldo por título y descripción",
     )
     args = parser.parse_args()
 
@@ -669,6 +718,7 @@ def main() -> int:
         limit=args.limit,
         force=args.force,
         skip_ids=skip_ids,
+        require_transcript=args.require_transcript,
     )
     cfg = llm_config()
     delay = default_request_delay(cfg["base_url"]) if args.delay is None else max(0.0, args.delay)
@@ -676,6 +726,15 @@ def main() -> int:
         f"Proveedor: {cfg['base_url']} · modelo: {cfg['model']} · pendientes: {len(selected)}"
         f" · concurrencia: {max(1, args.concurrency)} · delay: {delay:g}s"
     )
+
+    if args.require_transcript and not selected:
+        print(
+            "No hay videos con transcripción local pendientes de clasificación. "
+            "Se omite el LLM y la corrida puede continuar."
+        )
+        if args.rebuild_catalog:
+            rebuild_catalog_from_cache(catalog)
+        return 0
 
     if args.dry_run:
         print(json.dumps(dry_run_report(selected, cfg["model"]), ensure_ascii=False, indent=2))
@@ -691,6 +750,7 @@ def main() -> int:
         force=args.force,
         delay=delay,
         retries=max(1, args.retries),
+        require_transcript=args.require_transcript,
     )
     summary = {k: v for k, v in results.items() if k != "errors"}
     print(json.dumps(summary, ensure_ascii=False, indent=2))

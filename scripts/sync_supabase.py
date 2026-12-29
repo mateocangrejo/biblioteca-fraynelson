@@ -404,6 +404,27 @@ def fetch_video_ids_where(column: str, *, page_size: int = DEFAULT_PAGE_SIZE) ->
     return {str(row["id"]) for row in fetch_paginated_rows(path, page_size=page_size) if row.get("id")}
 
 
+def fetch_remote_ai_enriched_state() -> dict[str, bool]:
+    """Return {video_id: has_transcript} for rows already marked ai_enriched.
+
+    classify_llm.py uses has_transcript to keep title-only enrichments eligible
+    for an upgrade once a real transcript is available.
+    """
+    if not supabase_configured():
+        return {}
+    try:
+        path = "videos?select=id,has_transcript&ai_enriched=eq.true&order=id.asc"
+        state: dict[str, bool] = {}
+        for row in fetch_paginated_rows(path):
+            video_id = row.get("id")
+            if video_id:
+                state[str(video_id)] = bool(row.get("has_transcript"))
+        return state
+    except Exception as exc:  # noqa: BLE001
+        print(f"No se pudieron leer videos ya enriquecidos en Supabase: {exc}")
+        return {}
+
+
 def fetch_remote_ai_enriched_ids() -> set[str]:
     try:
         return fetch_video_ids_where("ai_enriched")

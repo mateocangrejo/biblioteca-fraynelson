@@ -96,7 +96,7 @@ jobs:
             echo "LLM_API_KEY no está configurada. Se conserva la clasificación determinista."
             exit 0
           fi
-          python scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --retries 4 --skip-remote-enriched --rebuild-catalog
+          python scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --retries 4 --skip-remote-enriched --rebuild-catalog --require-transcript
 
       - name: Merge transcripts and LLM cache into catalog
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.seed_from_catalog != true }}

@@ -144,7 +144,7 @@ python3 scripts/classify_llm.py --limit 30 --concurrency 3
 python3 scripts/classify.py --from-catalog
 ```
 
-En el plan gratuito de Gemini conviene ir más despacio: `--concurrency 1 --delay 12`. El script reintenta HTTP 429/503 con backoff y `Retry-After`; si la cuota diaria se agota, detiene el resto del lote. Cuando existen `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`, omite videos con `ai_enriched = true` salvo `--force` o `--no-skip-remote-enriched`. Los fallos parciales no abortan la reconstrucción del catálogo.
+En el plan gratuito de Gemini conviene ir más despacio: `--concurrency 1 --delay 12`. El script reintenta HTTP 429/503 con backoff y `Retry-After`; si la cuota diaria se agota, detiene el resto del lote. Cuando existen `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`, `--skip-remote-enriched` omite videos ya enriquecidos con transcripción; las fichas `ai_enriched = true` y `has_transcript = false` se reclasifican cuando aparece la transcripción local. `--require-transcript` clasifica solo videos con transcripción local y omite el respaldo por título y descripción. Los fallos parciales no abortan la reconstrucción del catálogo.
 
 Cada video queda cacheado en `data/llm_cache/<video_id>.json`. `--force` reclasifica; `--limit`, `--concurrency` y `--delay` controlan el lote. Si no hay clave ni cache, `classify.py` conserva la clasificación determinista para los 992 videos.
 
@@ -169,13 +169,13 @@ Cuando existan las variables de Supabase, el frontend pide rieles, facetas, bús
 ```bash
 python3 scripts/ingest_youtube_api.py --incremental --max-results 50
 python3 scripts/transcripts.py --prioritize --limit 25
-python3 scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --rebuild-catalog
+python3 scripts/classify_llm.py --limit 25 --concurrency 1 --delay 12 --rebuild-catalog --require-transcript
 python3 scripts/sync_supabase.py --seed-from-catalog
 ```
 
 `scripts/ingest_youtube_api.py` usa `YOUTUBE_API_KEY` y la lista de subidas `UU8BDeEogqEhK29bVPQeWzKA`. Si no hay clave, termina sin error y deja el catálogo como está. `scripts/transcripts.py` acepta `SUPADATA_API_KEY` y `TRANSCRIPT_PROXY_URL`; en un Mac sigue intentando YouTube directo.
 
-`scripts/sync_supabase.py` actualiza metadatos (títulos, vistas, duración) y, si el catálogo local trae una ficha IA o transcripción nueva, también escribe esos campos. Si el JSON local no está enriquecido, conserva `ai_enriched`, el resumen, los temas IA y `has_transcript` que ya existan en Supabase. En corridas incrementales, `classify_llm.py` y `transcripts.py` omiten videos que Supabase ya marcó como enriquecidos o transcritos, salvo `--force`.
+`scripts/sync_supabase.py` actualiza metadatos (títulos, vistas, duración) y, si el catálogo local trae una ficha IA o transcripción nueva, también escribe esos campos. Si el JSON local no está enriquecido, conserva `ai_enriched`, el resumen, los temas IA y `has_transcript` que ya existan en Supabase. En corridas incrementales, `classify_llm.py` omite videos que Supabase ya enriqueció con transcripción. Si una ficha remota quedó `ai_enriched = true` y `has_transcript = false`, se reclasifica cuando aparece la transcripción local y el upsert sobrescribe el resumen anterior. `transcripts.py` omite videos que ya tienen transcripción remota, salvo `--force`.
 
 El workflow `.github/workflows/weekly-ingest.yml` corre los lunes a las 11:00 UTC. La checklist de lanzamiento está en [DEPLOY.md](DEPLOY.md).
 
